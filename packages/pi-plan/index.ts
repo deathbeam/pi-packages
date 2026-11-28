@@ -286,8 +286,9 @@ export default function (pi: ExtensionAPI) {
         promptSnippet: "Write the plan for multi-step work in this project: goal, detail, one task per verifiable step",
         promptGuidelines: [
             "Mark a task `doing` when work on it starts.",
-            "When another agent works a task, give it the `get` output for that task and update the plan here from its result; a second writer would overwrite plan state.",
+            "When another agent works a task, run `get` for it and open its brief with that output, unchanged; update the plan here from the agent's result, since a second writer would overwrite plan state.",
             "Mark a task `done` only after its goal's check passed, and put the result in the note, for example `npm test -- packages/x: 42 passed`.",
+            "When the last task is `done`, run the plan `goal`'s check and record the result as a plan note.",
             "Leave a task open when its outcome is unproven: `blocked` with a note of what remains, or `todo`.",
             "Record a cross-task ruling as a note on the plan: `update` with a note and no task.",
             'When the user refers to a plan by a loose name ("continue the npc draft"), run `list`, then `get` the matching id; that makes it active.',
