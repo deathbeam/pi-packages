@@ -152,6 +152,7 @@ function taskRows(plan: Plan, theme: Theme, width: number, expanded: boolean): s
     const current = plan.tasks.find((task) => task.status === "doing") ?? nextTask(plan);
     const blocks = plan.tasks.flatMap((task) => taskBlock(plan, task, theme, width, task === current, expanded));
     return [
+        section(theme, "Goal", width),
         ...markdown(theme, plan.goal, width),
         "",
         section(theme, "Tasks", width),

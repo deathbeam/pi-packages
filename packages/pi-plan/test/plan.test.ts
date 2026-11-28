@@ -550,9 +550,9 @@ describe("PlansScreen", () => {
     }
 
     it("renders the sidebar and the selected plan's detail", () => {
-        const { value } = screen("foo");
+        const { value } = screen("foo", 17);
         const lines = value.render(100);
-        assert.equal(lines.length, 16);
+        assert.equal(lines.length, 17);
         assert.match(lines[0]!, /\[Plans\]  Tasks · 2 in \.pi\/plans/);
         assert.ok(lines.some((line) => line.includes("› ◐ foo 1/2")));
         assert.ok(lines.some((line) => line.includes("active · ship the widget")));
@@ -572,7 +572,7 @@ describe("PlansScreen", () => {
         assert.ok(!lines.some((line) => /wire the tool.*t2$/.test(line.trimEnd())), "the id stays on the left");
         assert.ok(!lines.some((line) => line.includes("dropped the cache")), "a done task is one line");
         // The bottom rule and footer close the screen, so the counter is the third-to-last row.
-        assert.ok(lines.at(-3)!.endsWith("1–10/25"), "the tasks scroll under the counter");
+        assert.ok(lines.at(-3)!.endsWith("1–11/26"), "the tasks scroll under the counter");
         for (const line of lines) assert.ok(visibleWidth(line) <= 100);
 
         value.handleInput("\x1b[C");
@@ -767,7 +767,7 @@ describe("PlansScreen", () => {
         value.handleInput("tui.select.down");
         value.handleInput("tui.select.confirm");
         assert.deepEqual(chosen, ["foo"], "↓ scrolled the tasks instead of moving to bar");
-        assert.ok(value.render(100).at(-3)!.endsWith("2–11/25"));
+        assert.ok(value.render(100).at(-3)!.endsWith("2–11/26"));
 
         value.handleInput("\x1b[D");
         value.handleInput("tui.select.down");
@@ -780,7 +780,7 @@ describe("PlansScreen", () => {
         value.render(100);
 
         value.handleMouse({ type: "wheel", x: 80, y: 5, wheelDelta: 3 } as any);
-        assert.ok(value.render(100).at(-3)!.endsWith("4–13/25"), "three lines down stops at the plan's end");
+        assert.ok(value.render(100).at(-3)!.endsWith("4–13/26"), "three lines down stops at the plan's end");
         value.handleMouse({ type: "wheel", x: 1, y: 4, wheelDelta: 1 } as any);
         value.handleInput("tui.select.confirm");
         assert.deepEqual(chosen, ["bar"]);
