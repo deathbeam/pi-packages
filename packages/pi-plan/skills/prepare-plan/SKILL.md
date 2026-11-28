@@ -1,11 +1,11 @@
 ---
 name: prepare-plan
-description: Turn a request into a plan of independently verifiable tasks with the plan tool; use before implementing multi-step work.
+description: Turn a request into a plan of independently verifiable tasks; use before implementing multi-step work.
 ---
 
 # Prepare plan
 
-Write the plan with the `plan` tool, action `create`. The plan is the source of truth: each task is worked from `get <task>` and updated when its goal's check passes.
+Write the plan with `plan` for the shell, then one `plan_task` per task. The plan is the source of truth: each task is worked from `plan_get`, never from this conversation.
 
 ## Process
 
@@ -15,28 +15,26 @@ Write the plan with the `plan` tool, action `create`. The plan is the source of 
 
 3. **Resolve decisions.** Find facts in the code and docs rather than asking. Ask the user only for a decision that changes the plan. Settle a blocking choice before the plan exists and record it in the plan `detail`.
 
-4. **Write the plan detail.** Plan `detail` is markdown in sections:
+4. **Write the plan goal and detail.** The plan `goal` is the whole plan's final check, written as under Writing a goal; its `detail` uses the `plan` tool's section list, every `path:line` from code you read.
 
     - Current behaviour, with `path:line` for each site.
-    - The problem: why that code is wrong today.
-    - The chosen design, and the alternatives rejected, with the reason.
+    - Problem: why that code is wrong today.
+    - Chosen design and rejected alternatives, with the reason.
     - Accepted behaviour changes.
     - Out of scope.
     - Open questions.
 
 5. **Write the tasks.** Prefer existing code and the smallest change that meets the goal. Split the work into tasks that are independently verifiable and leave the repo working. For a feature, slice by behaviour rather than by layer: "create with status and notes", not "add schema", then "add handler". For a wide mechanical refactor, plan expand, migrate, contract.
 
-    Each task is executed from `get <task>` alone: the plan's goal and detail, and that one task. Write it for a reader who never saw this conversation.
+    Each task is executed from `plan_get` with `plan` and `task` alone: the plan's goal and detail, and that one task. Write it for a reader who never saw this conversation.
 
-    - `title`: the deliverable or behaviour, one line.
-    - `goal`: the observable result and the command that proves it.
-    - `detail`: the approach, the interfaces it must match, the pitfalls, and a `Where:` line citing `path:line` for each file that changes.
+    Fill `title`, `goal` and `detail` as the `plan_task` schema describes; the `Where:` line cites `path:line` for each file that changes.
 
     Add `dependsOn` only for a real dependency; tasks without one may run at the same time, in parallel agents, so keep their files disjoint.
 
-6. **Self-check.** Trace every requirement in the request to a task, and every task to a goal with a check. Replace each "handle edge cases" or "write tests" with the behaviour and the check. Confirm that no task names a path or interface that a later task defines differently. Read each task as `get <task>` will show it and confirm it can be done and checked without this conversation.
+6. **Self-check.** Trace every requirement in the request to a task, and every task to a goal with a check. Replace each "handle edge cases" or "write tests" with the behaviour and the check. Confirm that no task names a path or interface that a later task defines differently. Read each task as `plan_get` will show it and confirm it can be done and checked without this conversation. Confirm the plan `goal`'s check fails before the tasks and passes after them.
 
-7. **Create the plan.** One `plan create` call. Set `title` to three to eight words naming the outcome. Task ids follow list order (`t1..tn`), so write `dependsOn` with those ids.
+7. **Create the plan.** Call `plan` once for the shell: `title`, the plan `goal`, and the `detail` from step 4. Then call `plan_task` once per task in execution order; they may all go in one turn, since the calls run in order.
 
 ## Writing a goal
 
@@ -46,10 +44,10 @@ The plan `goal` and a task `goal` mean the same thing: the observable outcome pl
 - `curl localhost:8080/health returns 200 with {"ok":true}`
 - `open the settings page and press Save: the toast reads Saved`
 
-The plan goal is the final verification of the whole plan. Mark a task `done` only after its goal's check passed.
+The plan goal is the final verification of the whole plan. A task closes on its goal's check, so a goal without a check cannot close.
 
 For manual or visual work, describe the observation and how to reproduce it. When no check exists yet, write the one to run: `unverified: confirm X with Y`.
 
 ## Hand off
 
-Report the plan id, the task count and any decision still open. Planning ends here: start the tasks when the user asks for it.
+Report the plan id, the task count and any decision still open. The task ids a later `plan_task` `dependsOn` or `plan_update` names come from `plan_list` with the `plan` id. Planning ends here: start the tasks when the user asks for it.

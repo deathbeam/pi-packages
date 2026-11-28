@@ -1,8 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import {
+    appendFileSync,
+    existsSync,
+    mkdirSync,
+    readFileSync,
+    readdirSync,
+    renameSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { KeybindingHints, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
-import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 export type PlanStatus = (typeof STATUSES)[number];
 
@@ -30,15 +37,8 @@ export type PlanList = {
     unreadable: string[];
 };
 
-/** One status vocabulary for the widget, the tool results and the /plan overlay. */
+/** One status vocabulary for the tool results and the /plan overlay. */
 export const STATUSES = ["todo", "doing", "done", "blocked"] as const;
-
-export const STATUS = {
-    todo: { glyph: "○", color: "muted" },
-    doing: { glyph: "◐", color: "warning" },
-    done: { glyph: "✓", color: "success" },
-    blocked: { glyph: "✗", color: "error" },
-} as const satisfies Record<PlanStatus, { glyph: string; color: string }>;
 
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PLANS_IGNORE = ".pi/plans/";
@@ -122,9 +122,20 @@ export function listPlans(root: string): PlanList {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return { plans: [], unreadable: [] };
         throw error;
     }
+    // Newest write first: the plan being worked on outranks an abandoned one.
+    const newest = files
+        .filter((name) => name.endsWith(".json"))
+        .flatMap((file) => {
+            try {
+                return [{ file, mtime: statSync(join(plansDir(root), file)).mtimeMs }];
+            } catch {
+                return [];
+            }
+        })
+        .sort((a, b) => b.mtime - a.mtime || a.file.localeCompare(b.file));
     const plans: Plan[] = [];
     const unreadable: string[] = [];
-    for (const file of files.filter((name) => name.endsWith(".json")).sort()) {
+    for (const { file } of newest) {
         try {
             const value: unknown = JSON.parse(readFileSync(join(plansDir(root), file), "utf8"));
             if (!isPlan(value)) throw new Error("not a plan");
@@ -211,7 +222,7 @@ function taskBlock(task: PlanTask): string {
     ].join("\n");
 }
 
-/** One `get` result as markdown: the plan, then every task as its own section. */
+/** The full plan as markdown: the header, then every task as its own section. */
 export function planText(plan: Plan): string {
     return [planBlock(plan), ...plan.tasks.map((task) => taskBlock(task))].join("\n\n");
 }
@@ -221,81 +232,30 @@ export function taskText(plan: Plan, task: PlanTask): string {
     return [planBlock(plan), taskBlock(task)].join("\n\n");
 }
 
-export function listText(root: string, list: PlanList, active: string | undefined): string {
+/** The plan header, then one row per task: the whole plan without every task's detail. */
+export function planOverview(plan: Plan): string {
+    return [planBlock(plan), ...(plan.tasks.length ? ["", "## Tasks", ...plan.tasks.map(taskLine)] : [])].join("\n");
+}
+
+export function listText(root: string, list: PlanList): string {
     if (!list.plans.length && !list.unreadable.length) return `No plans in ${plansDir(root)}.`;
     return [
-        ...list.plans.map((plan) => `${plan.id === active ? "*" : " "} ${plan.id} ${plan.title} ${planCount(plan)}`),
+        ...list.plans.map((plan) => `${plan.id} ${plan.title} ${planCount(plan)}`),
         ...list.unreadable.map((name) => `? ${name} unreadable`),
     ].join("\n");
 }
 
-export function statusText(theme: Theme, status: PlanStatus): string {
-    return theme.fg(STATUS[status].color, STATUS[status].glyph);
+/** plan_list's drill-down: one line per task, in plan order; a plan without tasks says so. */
+export function tasksText(plan: Plan): string {
+    return plan.tasks.map(taskLine).join("\n") || `No tasks in ${plan.id} yet.`;
 }
 
 export function planCount(plan: Plan): string {
     return `${doneCount(plan)}/${plan.tasks.length}`;
 }
 
-/** `id title 1/4`: the line the widget head, the tool result header and the list all lead with. */
-export function planSummary(theme: Theme, plan: Plan): string {
-    return `${theme.fg("accent", plan.id)} ${plan.title} ${theme.fg("muted", planCount(plan))}`;
-}
-
 /** The plan's own status: done when every task is, doing while one is, todo otherwise. */
 export function planStatus(plan: Plan): Exclude<PlanStatus, "blocked"> {
     if (plan.tasks.length && plan.tasks.every((task) => task.status === "done")) return "done";
     return plan.tasks.some((task) => task.status === "doing") ? "doing" : "todo";
-}
-
-/** A task row: glyph, id, title, and the blockers still open; a done blocker is no noise worth showing. */
-export function taskRow(theme: Theme, plan: Plan, task: PlanTask): string {
-    const open = task.dependsOn.filter((id) => !plan.tasks.some((item) => item.id === id && item.status === "done"));
-    const blocked = open.length ? ` ${theme.fg("muted", `· dependsOn ${open.join(" ")}`)}` : "";
-    return `${statusText(theme, task.status)} ${theme.fg("accent", task.id)} ${task.title}${blocked}`;
-}
-
-/** Wrapped rows whose continuations sit `indent` columns in, so a wrapped line never reads as a new one. */
-export function hanging(text: string, width: number, indent: number): string[] {
-    return wrapTextWithAnsi(text, Math.max(1, width - indent)).map(
-        (line, index) => (index ? " ".repeat(indent) : "") + line,
-    );
-}
-
-/** A labelled line under a task row or in the plan header: the label muted so it reads as a key, the value in `color`, wrapping in the label's column. */
-export function fact(
-    theme: Theme,
-    label: string,
-    text: string,
-    width: number,
-    indent = 2,
-    color: ThemeColor = label ? "text" : "dim",
-): string[] {
-    return hanging((label ? theme.fg("muted", label) : "") + theme.fg(color, text), width - indent, label.length).map(
-        (line) => " ".repeat(indent) + line,
-    );
-}
-
-/** The lines under a task row: its goal, its brief as dim text, and its dim notes as written. */
-export function taskFacts(theme: Theme, task: PlanTask, width: number): string[] {
-    return [
-        ...fact(theme, "Goal: ", task.goal, width),
-        ...(task.detail ? fact(theme, "Detail: ", task.detail, width, 2, "dim") : []),
-        ...task.notes.flatMap((note) => fact(theme, "", note, width)),
-    ];
-}
-
-/** pi's built-in expand hint; callers place it on its own row, so it carries no leading newline. */
-export function moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints["keyHint"]): string {
-    return `${theme.fg("muted", `... (${hidden} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
-}
-
-/** The widget head, then one line per task in progress: parallel delegates can run several at once. */
-export function widgetLines(theme: Theme, plan: Plan): string[] {
-    return [
-        `${theme.fg("accent", "plan")} ${plan.title} ${theme.fg("muted", planCount(plan))}`,
-        ...plan.tasks
-            .filter((task) => task.status === "doing")
-            .map((task) => `  ${theme.fg("muted", task.id)} ${task.title}`),
-    ];
 }

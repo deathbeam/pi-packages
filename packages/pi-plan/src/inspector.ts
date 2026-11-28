@@ -11,29 +11,17 @@ import {
     truncateToWidth,
     visibleWidth,
 } from "@earendil-works/pi-tui";
-import {
-    doneCount,
-    hanging,
-    nextTask,
-    noteItem,
-    planCount,
-    planStatus,
-    statusText,
-    type Plan,
-    type PlanStatus,
-    type PlanList,
-    type PlanTask,
-} from "./store.ts";
+import { hardBreaks, planSummary, taskLines } from "./format.ts";
+import { nextTask, noteItem, type Plan, type PlanList, type PlanStatus, type PlanTask } from "./store.ts";
 
 type PlansScreenOptions = {
     plans: Plan[];
     unreadable: string[];
-    active?: string;
+    selected?: string;
     theme: Theme;
     keys: KeybindingsManager;
     /** Terminal rows, read per frame. */
     height: () => number;
-    setActive: (id: string) => void;
     onClose: () => void;
     requestRender: () => void;
 };
@@ -47,20 +35,6 @@ const MARKDOWN_CACHE = new WeakMap<Theme, Map<string, string[]>>();
 
 function hint(keys: KeybindingsManager, ids: Keybinding[], description: string): string {
     return rawKeyHint(ids.flatMap((id) => keys.getKeys(id)).join("/"), description);
-}
-
-/** Markdown reads a lone newline as a space; a planner's one-newline paragraph break is meant as a break. */
-export function hardBreaks(text: string): string {
-    const lines = text.split("\n");
-    let fenced = false;
-    return lines
-        .map((line, index) => {
-            const fence = /^\s*(```|~~~)/.test(line);
-            const block = fenced || fence || /^\s*([-*+]|\d+\.)\s/.test(line) || /^\s*#/.test(line);
-            if (fence) fenced = !fenced;
-            return block || !lines[index + 1] ? line : `${line}  `;
-        })
-        .join("\n");
 }
 
 /** Markdown rendered at one width, cached per theme: render() runs every frame and contexts can be long. */
@@ -87,20 +61,6 @@ function section(theme: Theme, word: string, width: number): string {
     const head = `${theme.bold(theme.fg("accent", word))} `;
     const rule = "─".repeat(Math.max(0, width - visibleWidth(head)));
     return head + theme.fg("borderMuted", rule);
-}
-
-/** The block header: glyph, muted id, title, then the blockers still open after a dim separator. */
-function taskLines(plan: Plan, task: PlanTask, theme: Theme, width: number, current: boolean): string[] {
-    const open = task.dependsOn.filter((id) => !plan.tasks.some((item) => item.id === id && item.status === "done"));
-    const after = open.length ? ` ${theme.fg("muted", `· after ${open.join(", ")}`)}` : "";
-    // Accent means headings and labels, so the task the reader is on is bold text instead.
-    const title = theme.fg("text", task.title);
-    const [first = "", ...rest] = hanging(
-        `${theme.fg("muted", task.id)} ${current ? theme.bold(title) : title}${after}`,
-        width,
-        2,
-    );
-    return [`${statusText(theme, task.status)} ${first}`, ...rest];
 }
 
 /** A blank row, the field's accent label on a line of its own, then its value at column 0. */
@@ -130,7 +90,7 @@ function taskBlock(
 ): string[] {
     const inner = Math.max(1, width - 2);
     const groups = [
-        taskLines(plan, task, theme, inner, current),
+        taskLines(theme, plan, task, inner, current),
         ...(!expanded && task.status === "done"
             ? []
             : [
@@ -166,38 +126,26 @@ function taskRows(plan: Plan, theme: Theme, width: number, expanded: boolean): s
     ].map((line) => truncateToWidth(line, width, "…", true));
 }
 
-/** Two rows per plan, like pi-delegate's job rows: cursor, status glyph, id and count, then the title. */
+/** One row per plan: the cursor, then the plan line every surface shows. */
 function sidebarRows(
     plans: Plan[],
     unreadable: string[],
-    selected: number,
-    active: string | undefined,
+    cursor: number,
     focus: Focus,
     theme: Theme,
     width: number,
     height: number,
 ): { lines: string[]; indexes: (number | undefined)[] } {
-    const all: { lines: string[]; index?: number }[] = [
+    const all: { line: string; index?: number }[] = [
         ...plans.map((plan, planIndex) => {
-            const chosen = planIndex === selected;
             // The cursor dims while the detail pane takes the keys, so the user sees which pane is live.
-            const cursor = chosen ? theme.fg(focus === "list" ? "accent" : "muted", "›") : " ";
-            return {
-                lines: [
-                    `${cursor} ${statusText(theme, planStatus(plan))} ${theme.fg(chosen ? "accent" : "text", plan.id)} ${theme.fg("muted", planCount(plan))}`,
-                    theme.fg("dim", `  ${plan.id === active ? "active · " : ""}${plan.title}`),
-                ],
-                index: planIndex,
-            };
+            const mark = planIndex === cursor ? theme.fg(focus === "list" ? "accent" : "muted", "›") : " ";
+            return { line: `${mark} ${planSummary(theme, plan)}`, index: planIndex };
         }),
-        ...unreadable.map((file) => ({ lines: [theme.fg("error", `  ? ${file} unreadable`)] })),
+        ...unreadable.map((file) => ({ line: theme.fg("error", `  ? ${file} unreadable`) })),
     ];
-    const rows = all.flatMap((entry) => entry.lines.map((line, at) => ({ line, index: entry.index, head: at === 0 })));
-    const selectedRow = rows.findIndex((row) => row.index === selected);
-    let start = Math.max(0, Math.min(selectedRow - Math.floor(height / 2), rows.length - height));
-    // A window never opens on a plan's second row, which would show a title with no id above it.
-    while (start > 0 && !rows[start]!.head) start--;
-    const shown = rows.slice(start, start + height);
+    const start = Math.max(0, Math.min(cursor - Math.floor(height / 2), all.length - height));
+    const shown = all.slice(start, start + height);
     return {
         lines: [
             ...shown.map(
@@ -215,7 +163,6 @@ function sidebarRows(
 export class PlansScreen implements Component {
     private readonly options: PlansScreenOptions;
     private index: number;
-    private active: string | undefined;
     private focus: Focus = "list";
     private top = 0;
     private expanded = false;
@@ -226,8 +173,7 @@ export class PlansScreen implements Component {
 
     constructor(options: PlansScreenOptions) {
         this.options = options;
-        this.active = options.active;
-        const found = options.active ? options.plans.findIndex((plan) => plan.id === options.active) : -1;
+        const found = options.selected ? options.plans.findIndex((plan) => plan.id === options.selected) : -1;
         this.index = Math.max(0, found);
     }
 
@@ -259,7 +205,6 @@ export class PlansScreen implements Component {
                 "dim",
                 [
                     rawKeyHint("←/→", "pane"),
-                    hint(keys, ["tui.select.confirm"], "make active"),
                     hint(keys, ["tui.select.cancel"], "close"),
                     hint(keys, ["app.tools.expand"], this.expanded ? "collapse" : "expand"),
                     paneHints,
@@ -267,7 +212,7 @@ export class PlansScreen implements Component {
             ),
         );
         const plan = plans[this.index];
-        const sidebar = sidebarRows(plans, unreadable, this.index, this.active, this.focus, theme, sidebarWidth, body);
+        const sidebar = sidebarRows(plans, unreadable, this.index, this.focus, theme, sidebarWidth, body);
         this.lastIndexes = sidebar.indexes;
         const detail = plan
             ? this.detail(plan, detailWidth, body)
@@ -276,17 +221,12 @@ export class PlansScreen implements Component {
     }
 
     handleInput(data: string): void {
-        const { keys, onClose, setActive } = this.options;
+        const { keys, onClose } = this.options;
         const detail = this.focus === "detail";
         if (keys.matches(data, "tui.select.cancel")) onClose();
         else if (matchesKey(data, "left")) this.focus = "list";
         else if (matchesKey(data, "right")) this.focus = "detail";
-        else if (keys.matches(data, "tui.select.confirm")) {
-            const plan = this.options.plans[this.index];
-            if (!plan) return;
-            this.active = plan.id;
-            setActive(plan.id);
-        } else if (keys.matches(data, "app.tools.expand")) {
+        else if (keys.matches(data, "app.tools.expand")) {
             this.expanded = !this.expanded;
             this.top = 0;
         } else if (detail && keys.matches(data, "tui.altScreen.pageUp")) this.scroll(-this.pageSize());
@@ -322,8 +262,7 @@ export class PlansScreen implements Component {
             MARKDOWN_CACHE.delete(theme);
         }
         const blocked = plan.tasks.some((task) => task.status === "blocked") ? " · blocked" : "";
-        const progress = theme.fg("muted", `· ${doneCount(plan)} of ${plan.tasks.length} done${blocked}`);
-        const header = `${statusText(theme, planStatus(plan))} ${theme.fg("accent", plan.id)} ${theme.fg("text", plan.title)} ${progress}`;
+        const header = planSummary(theme, plan) + (blocked ? theme.fg("muted", blocked) : "");
         const height = Math.max(0, body - 2);
         const all = taskRows(plan, theme, width, this.expanded);
         const start = Math.min(this.top, Math.max(0, all.length - height));
@@ -363,23 +302,17 @@ export class PlansScreen implements Component {
     }
 }
 
-export function openPlans(
-    ctx: ExtensionContext,
-    list: PlanList,
-    active: string | undefined,
-    setActive: (id: string) => void,
-): Promise<void> {
+export function openPlans(ctx: ExtensionContext, list: PlanList, selected: string | undefined): Promise<void> {
     const screen = { overlay: true, overlayOptions: { width: "100%", maxHeight: "100%", row: 0, col: 0 } } as const;
     return ctx.ui.custom<void>(
         (tui, theme, keys, done) =>
             new PlansScreen({
                 plans: list.plans,
                 unreadable: list.unreadable,
-                active,
+                selected,
                 theme,
                 keys,
                 height: () => tui.terminal.rows,
-                setActive,
                 onClose: () => done(undefined),
                 requestRender: () => tui.requestRender(),
             }),

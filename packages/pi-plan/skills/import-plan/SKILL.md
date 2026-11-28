@@ -1,11 +1,11 @@
 ---
 name: import-plan
-description: Migrate existing plan documents into plan state; use when asked to migrate, import or convert plans, or when work starts from .plans, Cursor, Kiro or Taskmaster plans.
+description: Migrate existing plan documents (.plans, Cursor, Kiro, Taskmaster) into the plan tools, when asked or when work starts from them.
 ---
 
 # Import plan
 
-Move existing plan documents into the `plan` tool: one `plan create` call per document.
+Move existing plan documents into the plan tools: a `plan` call for the shell, then one `plan_task` call per task.
 
 Migrate every plan you find in the project. When the request names specific files or plans, convert only those.
 
@@ -23,24 +23,24 @@ Migrate every plan you find in the project. When the request names specific file
 
 3. **Skip a taken id.** If `.pi/plans/<id>.json` already exists, report the skip and convert the next source.
 
-4. **Create one plan per source.** Use the mapping rules, then call `plan create`.
+4. **Create one plan per source.** Use the mapping rules, then call `plan` for the shell and `plan_task` once per task, carrying its `status` and `notes`.
 
-5. **Report.** End with one table: source file, new plan id, tasks by status, and what you skipped or guessed. Tell the user they can remove the source files once the plan reads correctly. Never edit or delete a source yourself.
+5. **Report.** End with one table: source file, new plan id, tasks by status, and what you skipped or guessed. Leave the source files for the user to remove once the plan reads correctly.
 
 ## Mapping rules
 
 Map each field by what it says; its position in the file does not decide.
 
 - **Plan id.** The file name without its extension, in kebab-case; the plan title when the file name says nothing.
-- **title.** The plan's title or goal in three to eight words.
+- **title.** The plan's title or goal.
 - **goal.** The plan's goal, summary or objective, as one observable outcome plus the check that proves it.
 - **detail.** The plan's context, decisions, constraints, design notes and open questions, in sections. Condense it, but keep every decision and every path.
-- **notes.** A top-level Notes, log or rulings section becomes plan notes. Create the plan first, then append each note with `update` and a `note` but no `task`.
+- **notes.** A top-level Notes, log or rulings section becomes plan notes. Create the plan first, then append each note with `plan_update`, the plan id, a `note` and no `task`.
 - **Tasks.** Each top-level actionable item becomes one task.
     - `title`: the item's text.
     - `goal`: its verification, acceptance or test step, with the command when the source names it.
     - `detail`: the item's body, sub-bullets and interfaces, with a `Where:` line citing `path:line` for each path it mentions.
-    - `dependsOn`: only the dependencies the source states, mapped to the new ids. List order alone is no dependency.
+    - `dependsOn`: only the dependencies the source states, mapped to the new ids.
 - **Status.** A checked or completed item is `done`. An in-progress item, or the next open one the source marks as current, is `doing`. Everything else is `todo`. Take every status from the source.
 - **Task notes.** Execution notes and log lines go to the notes of the task they belong to.
 
@@ -48,4 +48,4 @@ Fold a nested sub-step into its parent task's `detail` or notes. When a sub-step
 
 When an item has no verification step, set its `goal` to `unverified: <what to check>`.
 
-Task ids follow list order (`t1..tn`); translate stated dependencies after you order the tasks. `update` changes only status and notes, so check titles, goals, details and `dependsOn` before the `create` call.
+Translate stated dependencies after you order the tasks. Titles, goals, details and `dependsOn` are fixed once added, so check them before the `plan_task` calls.
