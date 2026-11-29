@@ -66,7 +66,7 @@ export function fakeChild(): any {
 export function jobEntry(id: string, status: string, extra: Record<string, unknown> = {}) {
     return {
         id,
-        agent: "explore",
+        agent: "explorer",
         description: "d",
         task: "t",
         model: "m",

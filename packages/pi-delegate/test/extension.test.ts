@@ -43,7 +43,11 @@ describe("registration", () => {
         assert.match(roster, /^Available agents for the delegate tool:$/m, "roster heading missing");
         // User agent dirs can override bundled agents, so check the alias format rather than one agent.
         assert.match(roster, /^- \S+: .*\n  model: /m, "agent list with model line missing");
-        assert.match(roster, /explore: .*\n  model: [^;]+; tools: read, grep, find, ls/, "bundled agent tools missing");
+        assert.match(
+            roster,
+            /explorer: .*\n  model: [^;]+; tools: read, grep, find, ls, bash$/m,
+            "bundled agent tools missing",
+        );
     });
 
     // A child runs without the delegation tools, so the roster would only cost it context.
@@ -88,7 +92,7 @@ describe("registration", () => {
             const notices: string[] = [];
             const ctx = { ...baseCtx, hasUI: true, ui: { notify: (message: string) => notices.push(message) } };
             handlers.session_start({}, { ...ctx, sessionManager: { getBranch: () => [] } });
-            // general and reviewer share an alias each with another agent; both warn once.
+            // worker and reviewer share an alias each with another agent; both warn once.
             assert.equal(notices.length, 2);
             assert.ok(notices.some((notice) => /"balanced"/.test(notice)));
             assert.ok(notices.some((notice) => /"strong"/.test(notice)));
@@ -196,7 +200,7 @@ describe("delegate launch without a CLI entrypoint", () => {
                     .tool("delegate")
                     .execute(
                         "call",
-                        { agent: "explore", description: "find callers", task: "trace it" },
+                        { agent: "explorer", description: "find callers", task: "trace it" },
                         undefined,
                         () => {},
                         baseCtx,
@@ -220,7 +224,7 @@ describe("delegate launch without a CLI entrypoint", () => {
                         .tool("delegate")
                         .execute(
                             "call",
-                            { agent: "explore", description: "leak", task: "trace it", isolated: true },
+                            { agent: "explorer", description: "leak", task: "trace it", isolated: true },
                             undefined,
                             () => {},
                             { ...baseCtx, cwd: repo.dir },
@@ -285,7 +289,7 @@ describe("tool renderers", () => {
         for (const name of ["delegate", "delegate_steer"]) {
             const tool = app.tool(name);
             const args = {
-                agent: "general",
+                agent: "worker",
                 id: "deadbeef",
                 description: "Short description",
                 task: longPayload,
@@ -302,7 +306,7 @@ describe("tool renderers", () => {
                 );
                 assert.match(
                     plain[0],
-                    new RegExp(name === "delegate" ? "^delegate general" : "^delegate_steer deadbeef"),
+                    new RegExp(name === "delegate" ? "^delegate worker" : "^delegate_steer deadbeef"),
                 );
                 assert.doesNotMatch(plain[0], /START-OF-PAYLOAD/);
                 if (name === "delegate" && width === 120)

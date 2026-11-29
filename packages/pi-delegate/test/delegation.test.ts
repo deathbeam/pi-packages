@@ -63,7 +63,7 @@ function tuiSession(skills: any[] = [], activeTools?: string[]) {
 type TuiSession = ReturnType<typeof tuiSession>;
 
 async function startJob(app: TuiSession, description = "a run", task = "trace it"): Promise<any> {
-    return app.delegate.execute("call", { agent: "explore", description, task }, undefined, () => {}, app.tuiCtx);
+    return app.delegate.execute("call", { agent: "explorer", description, task }, undefined, () => {}, app.tuiCtx);
 }
 
 async function steerJob(app: TuiSession, job: any, message = guidance): Promise<any> {
@@ -111,14 +111,14 @@ describe("launch", () => {
         assert.equal(job.details.background, true);
         assert.match(job.content[0].text, /no-op bash commands.*end your turn/);
         assert.match(app.state.widgetLines.join("\n"), /1 running · 1 total/);
-        assert.match(app.state.widgetLines.join("\n"), new RegExp(`${job.details.id} explore first run`));
+        assert.match(app.state.widgetLines.join("\n"), new RegExp(`${job.details.id} explorer first run`));
         // The launch entry is written at spawn, before the job produces any output.
         assert.ok(
             app.savedEntries.some((entry) => entry.data?.id === job.details.id && entry.data?.status === "running"),
             "launch entry missing",
         );
         const card = app.delegate.renderResult(job, { expanded: false }, theme, { isError: false, keyHint });
-        assert.match(card.render(120).join("\n"), new RegExp(`${job.details.id} explore started in background`));
+        assert.match(card.render(120).join("\n"), new RegExp(`${job.details.id} explorer started in background`));
         assert.match(card.render(120).join("\n"), /✓/, "background launch missing its call-success mark");
         await cancelJob(app, job);
     });
@@ -127,7 +127,7 @@ describe("launch", () => {
         const app = tuiSession();
         const job = await startJob(app, "first run");
         const launch = app.delegate
-            .renderCall({ agent: "explore", description: "first run", task: "trace it" }, theme, {
+            .renderCall({ agent: "explorer", description: "first run", task: "trace it" }, theme, {
                 expanded: true,
                 keyHint,
             })
@@ -159,7 +159,7 @@ describe("launch", () => {
             .renderCall(steerArgs, theme, { expanded: true, keyHint })
             .render(120)
             .map((row: string) => stripVTControlCharacters(row).trimEnd());
-        assert.match(callRows[0], new RegExp(`^delegate_steer ${job.details.id} explore`));
+        assert.match(callRows[0], new RegExp(`^delegate_steer ${job.details.id} explorer`));
         assert.doesNotMatch(callRows[0], /Parent guidance/);
         assert.match(callRows.slice(1).join("\n"), /Parent guidance\n\s*\nKeep both paragraphs\./);
         const steered = await steerJob(app, job);
@@ -188,10 +188,10 @@ describe("launch", () => {
                     })
                     .render(120)[0],
             ),
-            new RegExp(`^delegate_steer ${job.details.id} explore`),
+            new RegExp(`^delegate_steer ${job.details.id} explorer`),
             "finished delegate identity lost from call header",
         );
-        assert.match(reportCard(app, report), new RegExp(`✓ ${job.details.id} explore first run`));
+        assert.match(reportCard(app, report), new RegExp(`✓ ${job.details.id} explorer first run`));
     });
 
     // A child must never be able to delegate further, whatever tools its agent asks for.
@@ -298,7 +298,7 @@ describe("launch", () => {
             const job = await app.delegate.execute(
                 "call",
                 {
-                    agent: "explore",
+                    agent: "explorer",
                     description: "skills",
                     task: "trace it",
                     skills: ["first-skill", "second-skill", "first-skill"],
@@ -327,7 +327,7 @@ describe("launch", () => {
             // The pin is the only argv difference: a launch without skills gets the rest byte for byte.
             const plain = await app.delegate.execute(
                 "call",
-                { agent: "explore", description: "skills", task: "trace it" },
+                { agent: "explorer", description: "skills", task: "trace it" },
                 undefined,
                 () => {},
                 app.tuiCtx,
@@ -359,7 +359,7 @@ describe("launch", () => {
         await assert.rejects(
             app.delegate.execute(
                 "call",
-                { agent: "explore", description: "x", task: "y", skills: ["nope"] },
+                { agent: "explorer", description: "x", task: "y", skills: ["nope"] },
                 undefined,
                 () => {},
                 app.tuiCtx,
@@ -377,7 +377,7 @@ describe("launch", () => {
             await assert.rejects(
                 app.delegate.execute(
                     "call",
-                    { agent: "explore", description: "x", task: "y", skills: ["nope"], isolated: true },
+                    { agent: "explorer", description: "x", task: "y", skills: ["nope"], isolated: true },
                     undefined,
                     () => {},
                     { ...app.tuiCtx, cwd: repo.dir },
@@ -406,7 +406,7 @@ describe("inspector", () => {
         ]);
         const job = await app.delegate.execute(
             "call",
-            { agent: "explore", description: "with skills", task: "trace it", skills: ["probe-skill"] },
+            { agent: "explorer", description: "with skills", task: "trace it", skills: ["probe-skill"] },
             undefined,
             () => {},
             app.tuiCtx,
@@ -427,7 +427,7 @@ describe("inspector", () => {
         await finishJob(app, first);
         const second = await startJob(app, "second run", longTask);
         assert.match(app.state.widgetLines.join("\n"), /1 running · 2 total/);
-        assert.match(app.state.widgetLines.join("\n"), new RegExp(`${second.details.id} explore second run`));
+        assert.match(app.state.widgetLines.join("\n"), new RegExp(`${second.details.id} explorer second run`));
 
         const observing = app.inspect.handler("", { mode: "tui", ui: app.ui });
         const view = await withTimeout(app.viewerReady);
@@ -457,12 +457,12 @@ describe("inspector", () => {
             rows.findIndex((row: string) => row.includes(second.details.model)) <
                 rows.findIndex((row: string) => row.includes("Trace delegates")),
         );
-        assert.match(opened, new RegExp(`✓ ${first.details.id} explore`));
-        assert.match(opened, new RegExp(`${second.details.id} explore`));
-        assert.match(rows[2].split("│")[0], new RegExp(`${second.details.id} explore`));
-        assert.match(rows[2].split("│")[1], new RegExp(`${second.details.id} explore`));
+        assert.match(opened, new RegExp(`✓ ${first.details.id} explorer`));
+        assert.match(opened, new RegExp(`${second.details.id} explorer`));
+        assert.match(rows[2].split("│")[0], new RegExp(`${second.details.id} explorer`));
+        assert.match(rows[2].split("│")[1], new RegExp(`${second.details.id} explorer`));
         assert.ok(colored.some(([color, text]) => color === "muted" && text === second.details.id));
-        assert.ok(colored.some(([color, text]) => color === "toolTitle" && text === "explore"));
+        assert.ok(colored.some(([color, text]) => color === "toolTitle" && text === "explorer"));
         const toolsRow = rows.findIndex((row: string) => row.includes("read, grep, find, ls"));
         const titleRow = rows.findIndex((row: string) => row.split("│")[1]?.includes("second run"));
         assert.ok(rows.findIndex((row: string) => row.includes(second.details.model)) < toolsRow);
@@ -653,7 +653,7 @@ describe("inspector", () => {
                 .renderResult(steered, { expanded: false }, theme, { isError: false, keyHint })
                 .render(120)
                 .join("\n"),
-            new RegExp(`✓ ${second.details.id} explore second run`),
+            new RegExp(`✓ ${second.details.id} explorer second run`),
         );
         assert.ok(app.state.renders > before, "live activity did not redraw the observer");
         await withTimeout(new Promise<void>((resolve) => (app.state.onRender = resolve)));
@@ -702,7 +702,7 @@ describe("inspector", () => {
         assert.equal(view.render(80)[toolsRow + 3], scrolledLine, "new events moved the scrolled-back history");
         const secondReport = await withTimeout(report);
         assert.equal(secondReport.message.details.error, undefined);
-        assert.match(reportCard(app, secondReport), new RegExp(`✓ ${second.details.id} explore second run`));
+        assert.match(reportCard(app, secondReport), new RegExp(`✓ ${second.details.id} explorer second run`));
         view.handleInput("\x1b");
         await observing;
     });
@@ -748,7 +748,7 @@ describe("inspector", () => {
         // The list result renders job identity rows from details, not the model-facing text; the call line is Pi's.
         assert.equal(typeof app.list.renderCall, "undefined");
         assert.ok(
-            listed.details.jobs.some((job: any) => job.id === second.details.id && job.agent === "explore"),
+            listed.details.jobs.some((job: any) => job.id === second.details.id && job.agent === "explorer"),
             "running job missing from list details",
         );
         assert.ok(
@@ -760,7 +760,7 @@ describe("inspector", () => {
             listed.details.jobs.some((job: any) => job.id === first.details.id && job.status === "done"),
             "finished job missing from list details",
         );
-        assert.match(listed.content[0].text, new RegExp(`${first.details.id} explore · done`));
+        assert.match(listed.content[0].text, new RegExp(`${first.details.id} explorer · done`));
         colored.length = 0;
         const listCard = app.list
             .renderResult(listed, { expanded: false }, theme, { isError: false, keyHint })
@@ -769,9 +769,9 @@ describe("inspector", () => {
         assert.equal(listCard[0].trim(), "", "list rows missing their footer separator");
         assert.match(
             listCard.slice(1).join("\n"),
-            new RegExp(`${second.details.id} explore second run · 37k/1\\.0M · \\d+s`),
+            new RegExp(`${second.details.id} explorer second run · 37k/1\\.0M · \\d+s`),
         );
-        assert.ok(colored.some(([color, text]) => color === "toolTitle" && text === "explore"));
+        assert.ok(colored.some(([color, text]) => color === "toolTitle" && text === "explorer"));
         assert.match(
             app.list
                 .renderResult(
@@ -835,7 +835,7 @@ describe("cancel and strict parameters", () => {
             stripVTControlCharacters(
                 app.cancel.renderCall({ id: job.details.id }, theme, { expanded: false, keyHint }).render(120)[0],
             ),
-            new RegExp(`^delegate_cancel ${job.details.id} explore`),
+            new RegExp(`^delegate_cancel ${job.details.id} explorer`),
             "cancelled delegate identity lost from call header",
         );
     });
@@ -845,7 +845,7 @@ describe("cancel and strict parameters", () => {
         const app = tuiSession();
         const nulled = await app.delegate.execute(
             "call",
-            { agent: "explore", description: "null params", task: "trace it", model: null },
+            { agent: "explorer", description: "null params", task: "trace it", model: null },
             undefined,
             () => {},
             app.tuiCtx,
@@ -854,7 +854,7 @@ describe("cancel and strict parameters", () => {
         assert.match(nulled.details.model, /^anthropic\/m/);
         const stringy = await app.delegate.execute(
             "call",
-            { agent: "explore", description: "string null params", task: "trace it", model: "null", isolated: "null" },
+            { agent: "explorer", description: "string null params", task: "trace it", model: "null", isolated: "null" },
             undefined,
             () => {},
             app.tuiCtx,

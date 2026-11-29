@@ -54,7 +54,7 @@ type RecoverySession = ReturnType<typeof recoverySession>;
 
 /** Restores one orphaned running job, as a crashed session would. */
 function restoreOrphan(app: RecoverySession, id: string, description: string) {
-    const orphan = { ...jobEntry(id, "running"), agent: "explore", description };
+    const orphan = { ...jobEntry(id, "running"), agent: "explorer", description };
     app.handlers.session_start(
         {},
         {
@@ -99,7 +99,7 @@ describe("crash recovery", () => {
         assert.equal(app.savedEntries.at(-1)!.data.id, "orphan1");
         const notice = app.messages.at(-1)!.message;
         assert.equal(notice.customType, "delegate-interrupted");
-        assert.match(notice.content, /orphan1 .*explore: orphaned run/);
+        assert.match(notice.content, /orphan1 .*explorer: orphaned run/);
         assert.match(notice.content, /delegate_steer/);
     });
 
@@ -119,7 +119,7 @@ describe("crash recovery", () => {
                     .render(120)
                     .join("\n"),
             ),
-            new RegExp(`✓ orphan1 explore revived[\\s\\S]*Revived and finished\\.`),
+            new RegExp(`✓ orphan1 explorer revived[\\s\\S]*Revived and finished\\.`),
             "foreground revive missing its mark and child output",
         );
         const launchEntry = app.savedEntries.find(
@@ -177,7 +177,7 @@ describe("crash recovery", () => {
         const app = recoverySession();
         const job = await app.launch.execute(
             "call",
-            { agent: "explore", description: "live swap", task: "trace it" },
+            { agent: "explorer", description: "live swap", task: "trace it" },
             undefined,
             () => {},
             app.tuiCtx,
@@ -216,7 +216,7 @@ describe("crash recovery", () => {
         const app = recoverySession();
         const job = await app.launch.execute(
             "call",
-            { agent: "explore", description: "level-less swap", task: "trace it" },
+            { agent: "explorer", description: "level-less swap", task: "trace it" },
             undefined,
             () => {},
             app.tuiCtx,
@@ -245,7 +245,7 @@ describe("crash recovery", () => {
         const app = recoverySession();
         const job = await app.launch.execute(
             "call",
-            { agent: "explore", description: "phantom run", task: "trace it" },
+            { agent: "explorer", description: "phantom run", task: "trace it" },
             undefined,
             () => {},
             app.tuiCtx,
@@ -306,7 +306,7 @@ describe("crash recovery", () => {
             const app = recoverySession();
             const job = await app.launch.execute(
                 "call",
-                { agent: "explore", description: "tier swap", task: "trace it" },
+                { agent: "explorer", description: "tier swap", task: "trace it" },
                 undefined,
                 () => {},
                 app.tuiCtx,

@@ -15,7 +15,7 @@ afterAll(cleanup);
 describe("bundled agents", () => {
     it("ships the documented agent set", () => {
         const names = agentFiles.map(({ text }) => text.match(/^name:\s*(.+)$/m)?.[1]).sort();
-        assert.deepEqual(names, ["explore", "general", "researcher", "reviewer"]);
+        assert.deepEqual(names, ["explorer", "researcher", "reviewer", "worker"]);
     });
 
     // A typo like `cheap:hgh` would not split and would leave the alias unset.
@@ -72,7 +72,7 @@ describe("agent discovery", () => {
             // The walk stops at the project's .git, so .agents/ above it is not a project layer.
             assert.equal(winner(), "user-pi");
             assert.ok(
-                agentsFor(cwd, true).some((agent) => agent.name === "explore"),
+                agentsFor(cwd, true).some((agent) => agent.name === "explorer"),
                 "bundled agents still load",
             );
         } finally {

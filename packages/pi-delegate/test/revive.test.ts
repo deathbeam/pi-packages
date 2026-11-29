@@ -69,7 +69,7 @@ type DelegateSession = ReturnType<typeof delegateSession>;
 async function launch(app: DelegateSession, ctx: any, fields: Record<string, unknown> = {}) {
     return app.launch.execute(
         "call",
-        { agent: "explore", description: "a run", task: "trace it", ...fields },
+        { agent: "explorer", description: "a run", task: "trace it", ...fields },
         undefined,
         () => {},
         ctx,
@@ -95,7 +95,7 @@ describe("background revive", () => {
             app.tuiCtx,
         );
         assert.equal(revivedLaunch.details.id, cancelled.details.id);
-        assert.match(revivedLaunch.content[0].text, /^Revived delegate "explore" in the background/);
+        assert.match(revivedLaunch.content[0].text, /^Revived delegate "explorer" in the background/);
         assert.match(
             stripVTControlCharacters(
                 app.steer
@@ -103,7 +103,7 @@ describe("background revive", () => {
                     .render(120)
                     .join("\n"),
             ),
-            new RegExp(`${cancelled.details.id} explore revived in background`),
+            new RegExp(`${cancelled.details.id} explorer revived in background`),
             "revived launch missing its mark in the result header",
         );
         const revivedReport = await withTimeout(report);
@@ -294,7 +294,7 @@ describe("shared clone", () => {
                 launch(app, isoCtx, { description: "clone guest", clone: `job ${owner.details.id}` }),
                 new RegExp(`"${owner.details.id}" is running in this clone`),
             );
-            // clone implies isolation even though the explore agent is not isolated.
+            // clone implies isolation even though the explorer agent is not isolated.
             await assert.rejects(
                 launch(app, isoCtx, { description: "clone guest", clone: owner.details.id, isolated: false }),
                 /clone always runs isolated/,

@@ -225,7 +225,7 @@ describe("reportText", () => {
         assert.equal(
             reportText({
                 id: "a1b2c3d4",
-                agent: "explore",
+                agent: "explorer",
                 description: "find callers",
                 toolCalls: 2,
                 contextTokens: 2400,
@@ -233,14 +233,14 @@ describe("reportText", () => {
                 elapsedMs: 65000,
                 output: "done",
             }),
-            'Delegate "explore" (job a1b2c3d4, 2.4k/200k · 1m 05s) finished.\n\ndone',
+            'Delegate "explorer" (job a1b2c3d4, 2.4k/200k · 1m 05s) finished.\n\ndone',
         );
     });
 
     it("reports a job without output or stats", () => {
         assert.equal(
-            reportText({ id: "a1b2c3d4", agent: "explore", description: "x", toolCalls: 0, elapsedMs: 1000 }),
-            'Delegate "explore" (job a1b2c3d4, 1s) finished.',
+            reportText({ id: "a1b2c3d4", agent: "explorer", description: "x", toolCalls: 0, elapsedMs: 1000 }),
+            'Delegate "explorer" (job a1b2c3d4, 1s) finished.',
         );
     });
 
@@ -248,13 +248,13 @@ describe("reportText", () => {
         assert.equal(
             reportText({
                 id: "a1b2c3d4",
-                agent: "explore",
+                agent: "explorer",
                 description: "x",
                 toolCalls: 1,
                 elapsedMs: 1000,
                 error: "boom",
             }),
-            'Delegate "explore" (job a1b2c3d4, 1s) failed: boom\nTo continue this job, call delegate_steer with id a1b2c3d4 and a message.',
+            'Delegate "explorer" (job a1b2c3d4, 1s) failed: boom\nTo continue this job, call delegate_steer with id a1b2c3d4 and a message.',
         );
     });
 });
