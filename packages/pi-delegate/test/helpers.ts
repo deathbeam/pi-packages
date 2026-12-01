@@ -33,7 +33,8 @@ export const baseCtx: any = {
 };
 
 export function cleanup(): void {
-    rmSync(agentDir, { recursive: true, force: true });
+    // A fake child can still be writing its session file: let it exit before giving up on the directory.
+    rmSync(agentDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 }
 
 // A theme stub for the renderers: colors are recorded, never emitted.
