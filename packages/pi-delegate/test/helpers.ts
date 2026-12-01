@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -32,9 +32,22 @@ export const baseCtx: any = {
     thinkingLevel: "off",
 };
 
+/**
+ * Removes a temp dir a fake child may still be writing into. The rename detaches every path a child holds, so a
+ * late write recreates the old path instead of racing the unlink and failing the run with ENOTEMPTY.
+ */
+function removeDir(dir: string): void {
+    const trashed = `${dir}.deleting`;
+    try {
+        renameSync(dir, trashed);
+    } catch {
+        return;
+    }
+    rmSync(trashed, { recursive: true, force: true });
+}
+
 export function cleanup(): void {
-    // A fake child can still be writing its session file: let it exit before giving up on the directory.
-    rmSync(agentDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    removeDir(agentDir);
 }
 
 // A theme stub for the renderers: colors are recorded, never emitted.
@@ -105,7 +118,7 @@ export function tempGitRepo(files: Record<string, string> = {}) {
         git("add", ".");
         git("commit", "-q", "-m", "seed");
     }
-    return { dir, git, remove: () => rmSync(dir, { recursive: true, force: true }) };
+    return { dir, git, remove: () => removeDir(dir) };
 }
 
 export type RegisteredExtension = {
@@ -358,7 +371,7 @@ export function fakePi() {
     const cli = writeFakeCli(dir);
     process.argv = [process.argv[0], cli];
     mkdirSync(sessionDir, { recursive: true });
-    return { dir, cli, remove: () => rmSync(dir, { recursive: true, force: true }) };
+    return { dir, cli, remove: () => removeDir(dir) };
 }
 
 /** The argv of every fake child spawned from this dir, oldest first. */
