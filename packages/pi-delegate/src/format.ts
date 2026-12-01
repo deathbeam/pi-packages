@@ -232,13 +232,6 @@ export function capLines<T>(lines: readonly T[], maxLines: number): { shown: T[]
     return { shown: lines.slice(0, maxLines), hidden: Math.max(0, lines.length - maxLines) };
 }
 
-/** Close dangling Markdown fences so collapsed previews render correctly. */
-export function outputPreview(text: string, maxLines = COLLAPSED_OUTPUT_LINES): { shown: string[]; hidden: number } {
-    const { shown, hidden } = capLines(text.trim().split("\n"), maxLines);
-    if (hidden && shown.filter((line) => line.trimStart().startsWith("```")).length % 2 === 1) shown.push("```");
-    return { shown, hidden };
-}
-
 /** Cap child output without splitting UTF-8 characters. */
 export function limitOutput(text: string, maxBytes = MAX_OUTPUT_BYTES): string {
     const buffer = Buffer.from(text, "utf8");
@@ -399,9 +392,14 @@ export function appendOutput(
     theme: Theme,
     keyHint: KeybindingHints["keyHint"],
 ): void {
-    const { shown, hidden } = outputPreview(body, expanded ? Infinity : COLLAPSED_OUTPUT_LINES);
-    container.addChild(new Markdown(hardBreaks(shown.join("\n")), 0, 0, getMarkdownTheme()));
-    if (hidden > 0) container.addChild(new Text(moreLines(theme, hidden, keyHint), 0, 0));
+    container.addChild({
+        render: (width) => {
+            // Wrapping turns one long line into many rows, so the cap counts rendered rows.
+            const { shown, hidden } = capLines(markdownRows(body, width), expanded ? Infinity : COLLAPSED_OUTPUT_LINES);
+            return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, keyHint), width)] : shown;
+        },
+        invalidate() {},
+    });
 }
 
 export function toolLayout(

@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterAll, describe, it } from "vitest";
 import { cleanupTempDirs, tempDir, writeSettings } from "./helpers.ts";
-import index from "../index.ts";
+import index, { hardBreaks } from "../index.ts";
 
 const project = tempDir("pi-images-project-");
 const tools: Record<string, any> = {};
@@ -30,7 +30,7 @@ describe("image_generate renderCall", () => {
         );
         assert.match(rows.join("\n"), /START/);
         assert.doesNotMatch(rows.join("\n"), /END/, "collapsed prompt must be truncated");
-        assert.match(rows.join("\n"), /7 more lines/);
+        assert.match(rows.join("\n"), /2 more lines/);
     });
 
     it("shows the whole prompt when expanded", () => {
@@ -44,5 +44,12 @@ describe("image_generate renderCall", () => {
         const rows = render("   ");
         assert.equal(rows.length, 1);
         assert.match(rows[0].trim(), /^image_generate inferhub/);
+    });
+});
+
+describe("hardBreaks", () => {
+    it("turns a lone newline into a hard break, but not inside a fence", () => {
+        assert.equal(hardBreaks("a\nb"), "a  \nb");
+        assert.equal(hardBreaks("```\na\nb\n```"), "```\na\nb\n```");
     });
 });

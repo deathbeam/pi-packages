@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { afterAll, describe, it } from "vitest";
 import { renderDiff } from "@earendil-works/pi-coding-agent";
 import {
+    appendOutput,
     capDiff,
-    jobLine,
+    COLLAPSED_OUTPUT_LINES,
     hardBreaks,
+    jobLine,
     limitOutput,
-    outputPreview,
     piDiff,
     reportText,
     resultPreview,
@@ -19,7 +20,7 @@ import {
     usageStats,
     widgetJobs,
 } from "../src/format.ts";
-import { cleanup, themeStub } from "./helpers.ts";
+import { cleanup, keyHint, themeStub } from "./helpers.ts";
 
 afterAll(cleanup);
 
@@ -50,15 +51,21 @@ describe("hardBreaks", () => {
     });
 });
 
-describe("outputPreview", () => {
-    it("shows the requested lines and counts the rest", () => {
-        assert.deepEqual(outputPreview("a\nb", 5), { shown: ["a", "b"], hidden: 0 });
-        assert.deepEqual(outputPreview("a\nb\nc", 2), { shown: ["a", "b"], hidden: 1 });
-    });
-
-    it("closes a code fence it cuts open", () => {
-        assert.deepEqual(outputPreview("```\ncode\nmore", 2), { shown: ["```", "code", "```"], hidden: 1 });
-        assert.deepEqual(outputPreview("```\na\n```\nb", 3), { shown: ["```", "a", "```"], hidden: 1 });
+describe("appendOutput", () => {
+    // A wrapped paragraph turns one source line into many rows; the cap counts rows, so the card stays bounded.
+    it("caps rendered rows, not source lines", () => {
+        const { theme } = themeStub();
+        const children: any[] = [];
+        appendOutput(
+            { addChild: (child: any) => children.push(child) } as any,
+            "word ".repeat(120).trim(),
+            false,
+            theme,
+            keyHint,
+        );
+        const rows = children.flatMap((child) => child.render(40));
+        assert.equal(rows.length, COLLAPSED_OUTPUT_LINES + 1);
+        assert.match(rows.at(-1)!, /more lines/);
     });
 });
 

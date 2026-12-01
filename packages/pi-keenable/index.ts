@@ -1,5 +1,5 @@
 import { getMarkdownTheme, type ExtensionAPI, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
-import { type Component, Container, Markdown, Spacer, Text, TruncatedText } from "@earendil-works/pi-tui";
+import { type Component, Container, Markdown, Spacer, Text, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 const BASE = "https://api.keenable.ai";
@@ -37,26 +37,54 @@ function resultText(result: { content: Array<{ type: string; text?: string }> })
     return result.content.flatMap((b) => (b.type === "text" ? [b.text ?? ""] : [])).join("\n");
 }
 
+/** Markdown joins single-newline lines into one paragraph, so each such break becomes a hard one. */
+export function hardBreaks(text: string): string {
+    const lines = text.split("\n");
+    let fenced = false;
+    return lines
+        .map((line, index) => {
+            const fence = /^\s*(```|~~~)/.test(line);
+            const block = fenced || fence || /^\s*([-*+]|\d+\.)\s/.test(line) || /^\s*#/.test(line);
+            if (fence) fenced = !fenced;
+            return block || !lines[index + 1] ? line : `${line}  `;
+        })
+        .join("\n");
+}
+
+function markdownRows(text: string, width: number): string[] {
+    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
+        .render(Math.max(1, width))
+        .map((line) => line.trimEnd());
+}
+
+/** pi's built-in expand hint; callers place it on its own row, so it carries no leading newline. */
+function moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints["keyHint"]): string {
+    return `${theme.fg("muted", `... (${hidden} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+}
+
 function resultView(
     theme: Theme,
     context: { keyHint: KeybindingHints["keyHint"] },
     summary: string,
-    body: Component,
-    hidden = 0,
-) {
+    rows: (width: number) => string[],
+    expanded = false,
+): Component {
     const container = new Container();
     container.addChild(new Spacer(1));
     container.addChild(new Text(summary, 0, 0));
-    container.addChild(body);
-    if (hidden > 0)
-        container.addChild(
-            new Text(
-                `${theme.fg("muted", `... (${hidden} more lines,`)} ${context.keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
-                0,
-                0,
-            ),
-        );
+    container.addChild({
+        render: (width) => {
+            // Wrapping turns one long line into many rows, so the cap counts rendered rows.
+            const { shown, hidden } = capLines(rows(width), expanded ? Infinity : COLLAPSED_LINES);
+            return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, context.keyHint), width)] : shown;
+        },
+        invalidate() {},
+    });
     return container;
+}
+
+function capLines<T>(lines: readonly T[], max: number): { shown: T[]; hidden: number } {
+    return { shown: lines.slice(0, max), hidden: Math.max(0, lines.length - max) };
 }
 
 /** Absent, null and the literal "null" strict models send all mean "not set". */
@@ -124,24 +152,20 @@ export default function (pi: ExtensionAPI) {
             const text = resultText(result);
             const results = (result.details as { results?: Array<{ title?: string; url?: string }> } | undefined)
                 ?.results;
-            // Errors and results without details show the plain text.
             if (context.isError || !results)
                 return new Text(`\n${theme.fg(context.isError ? "error" : "toolOutput", text)}`, 0, 0);
             const summary = theme.fg(results.length ? "success" : "muted", `${results.length} result(s)`);
             // Collapsed keeps one line per result; expanded renders the markdown the model sees, snippets included.
             if (options.expanded)
-                return resultView(theme, context, summary, new Markdown(text, 0, 0, getMarkdownTheme()));
-            const shown = results.slice(0, COLLAPSED_LINES);
-            const body = new Container();
-            for (const x of shown)
-                body.addChild(
-                    new TruncatedText(
+                return resultView(theme, context, summary, (width) => markdownRows(text, width), true);
+            return resultView(theme, context, summary, (width) =>
+                results.map((x) =>
+                    truncateToWidth(
                         `${theme.fg("toolOutput", x.title || "(untitled)")} ${theme.fg("dim", x.url ?? "")}`,
-                        0,
-                        0,
+                        width,
                     ),
-                );
-            return resultView(theme, context, summary, body, results.length - shown.length);
+                ),
+            );
         },
         async execute(_id, rawParams, signal) {
             const p = definedOptionals(rawParams, ["site", "max_results", "published_after", "published_before"]);
@@ -197,7 +221,6 @@ export default function (pi: ExtensionAPI) {
         renderResult(result, options, theme, context) {
             const text = resultText(result);
             const details = result.details as { title?: string; chars?: number } | undefined;
-            // Errors and results without details show the plain text.
             if (context.isError || !details)
                 return new Text(`\n${theme.fg(context.isError ? "error" : "toolOutput", text)}`, 0, 0);
             const summary =
@@ -205,19 +228,8 @@ export default function (pi: ExtensionAPI) {
                 (details.chars !== undefined ? theme.fg("muted", ` · ${details.chars} chars`) : "");
             // The body skips the "# title" and URL header the model sees; the summary already carries them.
             const at = text.indexOf("\n\n");
-            const lines = (at < 0 ? text : text.slice(at + 2)).trim().split("\n");
-            const shown = options.expanded ? lines : lines.slice(0, COLLAPSED_LINES);
-            const hidden = lines.length - shown.length;
-            // An unclosed fence would swallow the rest of the preview.
-            if (hidden && shown.filter((line) => line.trimStart().startsWith("```")).length % 2 === 1)
-                shown.push("```");
-            return resultView(
-                theme,
-                context,
-                summary,
-                new Markdown(shown.join("\n"), 0, 0, getMarkdownTheme()),
-                hidden,
-            );
+            const body = (at < 0 ? text : text.slice(at + 2)).trim();
+            return resultView(theme, context, summary, (width) => markdownRows(body, width), options.expanded);
         },
         async execute(_id, rawParams, signal) {
             const p = definedOptionals(rawParams, ["max_chars", "live", "prompt"]);

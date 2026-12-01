@@ -61,7 +61,7 @@ describe("edit result renderer", () => {
         const result = { content: [{ type: "text", text: "anchors" }], details: { diff, warnings: [] } };
         const collapsed = h.renderEdit(result, { path: "x.ts" }, { expanded: false });
         const expanded = h.renderEdit(result, { path: "x.ts" }, { expanded: true });
-        assert.match(collapsed, /more diff lines/);
+        assert.match(collapsed, /more lines/);
         assert.match(collapsed, /to expand/);
         assert.ok(collapsed.split("\n").length < expanded.split("\n").length);
         assert.doesNotMatch(collapsed, /const v29/);

@@ -441,7 +441,6 @@ export default function (pi: ExtensionAPI) {
         renderResult(result, { expanded }, theme, context) {
             const text = result.content.flatMap((b) => (b.type === "text" ? [b.text ?? ""] : [])).join("\n");
             const details = result.details as SearchResult | undefined;
-            // Errors, partial scans and results saved before details.matches existed show the plain text.
             if (context.isError || !details?.matches)
                 return new Text(`\n${theme.fg(context.isError ? "error" : "toolOutput", text)}`, 0, 0);
             const { matches } = details;

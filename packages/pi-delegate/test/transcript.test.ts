@@ -78,6 +78,26 @@ describe("Transcript", () => {
         assert.doesNotMatch(restoredText, /Recent sessions/, "display: false messages stay hidden like in pi's chat");
     });
 
+    // A nested delegate's report is a custom message: pi's chat draws it as markdown in a tinted box.
+    it("draws custom messages as markdown in a tinted box", () => {
+        const custom = new Transcript(theme);
+        custom.sync([
+            { role: "custom", customType: "delegate-result", content: "## Report\nline one\nline two", timestamp: 1 },
+        ] as any);
+        backgrounds.length = 0;
+        const rows = custom.window(40, undefined, 20).lines;
+        assert.ok(rows.some((row) => row.includes("line one")));
+        assert.ok(
+            rows.some((row) => row.includes("line two")),
+            "hard breaks keep each line on its own row",
+        );
+        assert.deepEqual([...new Set(backgrounds)], ["customMessageBg"]);
+        assert.ok(
+            rows.every((row) => visibleWidth(row) <= 40),
+            "the report must fit the pane width",
+        );
+    });
+
     // pi's chat components prefix their first and last lines with OSC 133 prompt markers. After the sidebar the
     // terminal would read one as a new shell prompt, so the history cache strips them.
     it("strips OSC 133 prompt markers", () => {

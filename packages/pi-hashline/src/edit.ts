@@ -307,7 +307,7 @@ function capDiffPreview(
     const remaining = lines.length - COLLAPSED_DIFF_LINES;
     return [
         ...lines.slice(0, COLLAPSED_DIFF_LINES),
-        `${theme.fg("muted", `... (${remaining} more diff lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
+        `${theme.fg("muted", `... (${remaining} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
     ].join("\n");
 }
 

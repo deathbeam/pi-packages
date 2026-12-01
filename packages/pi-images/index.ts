@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Api, ImageContent, Model } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { Container, Text, TruncatedText } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionContext, KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
+import { CONFIG_DIR_NAME, getAgentDir, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { Container, Markdown, Spacer, TruncatedText, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { generateImages, imageKey, readInputImage, saveImages, splitModel } from "./src/generate.ts";
 
@@ -13,6 +13,7 @@ export type ImagesSettings = {
     outputDir?: string;
 };
 
+const COLLAPSED_LINES = 10;
 const OMITTED_NOTE = "[Current model does not support images. The image will be omitted from this request.]";
 
 const VISION_PROMPT = [
@@ -81,6 +82,35 @@ function describeImage(ctx: ExtensionContext, model: Model<Api>, block: ImageCon
         descriptions.set(key, description);
     }
     return description;
+}
+
+/** Markdown joins single-newline lines into one paragraph, so each such break becomes a hard one. */
+export function hardBreaks(text: string): string {
+    const lines = text.split("\n");
+    let fenced = false;
+    return lines
+        .map((line, index) => {
+            const fence = /^\s*(```|~~~)/.test(line);
+            const block = fenced || fence || /^\s*([-*+]|\d+\.)\s/.test(line) || /^\s*#/.test(line);
+            if (fence) fenced = !fenced;
+            return block || !lines[index + 1] ? line : `${line}  `;
+        })
+        .join("\n");
+}
+
+/** pi's built-in expand hint; callers place it on its own row, so it carries no leading newline. */
+function moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints["keyHint"]): string {
+    return `${theme.fg("muted", `... (${hidden} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+}
+
+function markdownRows(text: string, width: number): string[] {
+    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
+        .render(Math.max(1, width))
+        .map((line) => line.trimEnd());
+}
+
+function capLines<T>(lines: readonly T[], max: number): { shown: T[]; hidden: number } {
+    return { shown: lines.slice(0, max), hidden: Math.max(0, lines.length - max) };
 }
 
 /** Content blocks of a message the vision model must replace, or undefined when it carries no image. */
@@ -242,28 +272,28 @@ export default function (pi: ExtensionAPI) {
 
         renderCall(args, theme, context) {
             const model = readImagesSettings(context.cwd).generate;
-            const lines = String(args?.prompt ?? "")
-                .trim()
-                .split("\n");
-            const shown = context.expanded ? lines : lines.slice(0, 5);
-            const more = lines.length - shown.length;
+            const prompt = String(args?.prompt ?? "").trim();
             const container = new Container();
             container.addChild(
                 new TruncatedText(
                     `${theme.fg("toolTitle", theme.bold("image_generate"))}${model ? ` ${theme.fg("muted", model)}` : ""}`,
                 ),
             );
-            if (shown.join("").trim())
-                container.addChild(
-                    new Text(
-                        theme.fg("toolOutput", shown.join("\n")) +
-                            (more > 0
-                                ? `\n${theme.fg("muted", `... (${more} more lines,`)} ${context.keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`
-                                : ""),
-                        0,
-                        0,
-                    ),
-                );
+            if (!prompt) return container;
+            container.addChild(new Spacer(1));
+            container.addChild({
+                render: (width) => {
+                    // Wrapping turns one long line into many rows, so the cap counts rendered rows.
+                    const { shown, hidden } = capLines(
+                        markdownRows(prompt, width),
+                        context.expanded ? Infinity : COLLAPSED_LINES,
+                    );
+                    return hidden
+                        ? [...shown, truncateToWidth(moreLines(theme, hidden, context.keyHint), width)]
+                        : shown;
+                },
+                invalidate() {},
+            });
             return container;
         },
     });

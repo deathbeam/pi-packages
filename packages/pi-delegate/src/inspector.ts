@@ -1,6 +1,7 @@
 import {
     AssistantMessageComponent,
     type ExtensionAPI,
+    getMarkdownTheme,
     rawKeyHint,
     type Theme,
     UserMessageComponent,
@@ -11,6 +12,7 @@ import {
     type Component,
     type Keybinding,
     matchesKey,
+    Markdown,
     Spacer,
     Text,
     truncateToWidth,
@@ -23,6 +25,7 @@ import {
     elapsedMs,
     formatDuration,
     formatTools,
+    hardBreaks,
     jobIdentity,
     resultPreview,
     STATUS_COLORS,
@@ -193,7 +196,9 @@ export class Transcript {
                 : textParts((message as { content?: unknown }).content).join("");
         if (!text) return;
         this.history.add(new Spacer(1));
-        this.history.add(new Text(text, 1, 0));
+        const box = new Box(1, 1, (line) => this.theme.bg("customMessageBg", line));
+        box.addChild(new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme()));
+        this.history.add(box);
     }
 }
 

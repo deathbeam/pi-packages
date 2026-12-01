@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeAll, beforeEach, describe, it } from "vitest";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import extension from "../index.ts";
+import extension, { hardBreaks } from "../index.ts";
 
 const realFetch = globalThis.fetch;
 const calls: { url: string; init: any }[] = [];
@@ -180,6 +180,13 @@ describe("pi-keenable", () => {
         it('answers an empty result list with "No results."', async () => {
             stubFetch({});
             assert.equal((await tools.web_search.execute("8", { query: "hi" })).content[0].text, "No results.");
+        });
+    });
+
+    describe("hardBreaks", () => {
+        it("turns a lone newline into a hard break, but not inside a fence", () => {
+            assert.equal(hardBreaks("a\nb"), "a  \nb");
+            assert.equal(hardBreaks("```\na\nb\n```"), "```\na\nb\n```");
         });
     });
 
