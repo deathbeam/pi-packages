@@ -11,8 +11,18 @@ import {
     truncateToWidth,
     visibleWidth,
 } from "@earendil-works/pi-tui";
-import { hardBreaks, planSummary, taskLines } from "./format.ts";
-import { isClosed, nextTask, noteItem, type Plan, type PlanList, type PlanStatus, type PlanTask } from "./store.ts";
+import { hardBreaks, planSummary, statusText, taskLines } from "./format.ts";
+import {
+    isClosed,
+    nextTask,
+    noteItem,
+    planCount,
+    planStatus,
+    type Plan,
+    type PlanList,
+    type PlanStatus,
+    type PlanTask,
+} from "./store.ts";
 
 type PlansScreenOptions = {
     plans: Plan[];
@@ -30,6 +40,8 @@ type Focus = "list" | "detail";
 
 /** Fixed rows: title, top rule, bottom rule, footer. */
 const CHROME_ROWS = 4;
+/** Rows the sidebar gives each plan, like pi-delegate's job rows: the id line, the title, the progress. */
+const SIDEBAR_ROWS = 3;
 /** Rendered markdown by theme, then width and text; cleared by invalidate() and on a width change. */
 const MARKDOWN_CACHE = new WeakMap<Theme, Map<string, string[]>>();
 
@@ -127,7 +139,7 @@ function taskRows(plan: Plan, theme: Theme, width: number, expanded: boolean): s
     ].map((line) => truncateToWidth(line, width, "…", true));
 }
 
-/** One row per plan: the cursor, then the plan line every surface shows. */
+/** Three rows per plan like pi-delegate's job rows: the cursor, glyph and id, then the title and progress muted below. */
 function sidebarRows(
     plans: Plan[],
     unreadable: string[],
@@ -137,26 +149,30 @@ function sidebarRows(
     width: number,
     height: number,
 ): { lines: string[]; indexes: (number | undefined)[] } {
-    const all: { line: string; index?: number }[] = [
-        ...plans.map((plan, planIndex) => {
-            // The cursor dims while the detail pane takes the keys, so the user sees which pane is live.
-            const mark = planIndex === cursor ? theme.fg(focus === "list" ? "accent" : "muted", "›") : " ";
-            return { line: `${mark} ${planSummary(theme, plan)}`, index: planIndex };
-        }),
-        ...unreadable.map((file) => ({ line: theme.fg("error", `  ? ${file} unreadable`) })),
-    ];
-    const start = Math.max(0, Math.min(cursor - Math.floor(height / 2), all.length - height));
-    const shown = all.slice(start, start + height);
+    const row = (text: string) =>
+        truncateToWidth(text, Math.max(0, width - 1), "…", true) + theme.fg("borderMuted", "│");
+    // Unreadable files take the rows under the plans, so the window shrinks by their count.
+    const visible = Math.max(1, Math.floor((height - unreadable.length) / SIDEBAR_ROWS));
+    const start = Math.max(0, Math.min(cursor - Math.floor(visible / 2), plans.length - visible));
+    const shown = plans.slice(start, start + visible).flatMap((plan, offset) => {
+        const index = start + offset;
+        // The cursor dims while the detail pane takes the keys, so the user sees which pane is live.
+        const mark = index === cursor ? theme.fg(focus === "list" ? "accent" : "muted", "›") : " ";
+        const below = (text: string) => ({ line: row(theme.fg("muted", `    ${text}`)), index });
+        return [
+            { line: row(`${mark} ${statusText(theme, planStatus(plan))} ${theme.fg("accent", plan.id)}`), index },
+            below(plan.title),
+            below(planCount(plan)),
+        ];
+    });
+    const broken = unreadable.map((file) => ({
+        line: row(theme.fg("error", `  ? ${file} unreadable`)),
+        index: undefined,
+    }));
+    const fit = [...shown, ...broken].slice(0, height);
     return {
-        lines: [
-            ...shown.map(
-                (row) => truncateToWidth(row.line, Math.max(0, width - 1), "…", true) + theme.fg("borderMuted", "│"),
-            ),
-            ...Array(Math.max(0, height - shown.length)).fill(
-                " ".repeat(Math.max(0, width - 1)) + theme.fg("borderMuted", "│"),
-            ),
-        ],
-        indexes: shown.map((row) => row.index),
+        lines: [...fit.map((item) => item.line), ...Array(Math.max(0, height - fit.length)).fill(row(""))],
+        indexes: fit.map((item) => item.index),
     };
 }
 

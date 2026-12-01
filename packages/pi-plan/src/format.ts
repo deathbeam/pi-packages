@@ -74,7 +74,7 @@ export function taskTarget(args: any, theme: Theme): string {
     return task ? theme.fg("accent", task) : "";
 }
 
-/** `◐ foo Add widget 2/5`: the plan line every surface shows: tool result footer and inspector row. */
+/** `◐ foo Add widget 2/5`: the plan line every surface shows: tool result footer and inspector header. */
 export function planSummary(theme: Theme, plan: Plan): string {
     return `${statusText(theme, planStatus(plan))} ${theme.fg("accent", plan.id)} ${plan.title} ${theme.fg("muted", planCount(plan))}`;
 }

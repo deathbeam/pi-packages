@@ -590,14 +590,20 @@ describe("PlansScreen", () => {
     };
     const bar: Plan = { id: "bar", title: "other plan", goal: "other goal", detail: "c", notes: [], tasks: [] };
 
-    function screen(selected: string | undefined, height = 16, unreadable: string[] = [], theme = themeStub().theme) {
+    function screen(
+        selected: string | undefined,
+        height = 16,
+        unreadable: string[] = [],
+        theme = themeStub().theme,
+        plans: Plan[] = [foo, bar],
+    ) {
         const keys: any = {
             matches: (data: string, id: string) => data === id,
             getKeys: (id: string) => [id],
         };
         const drawn = { count: 0 };
         const value = new PlansScreen({
-            plans: [foo, bar],
+            plans,
             selected,
             unreadable,
             theme,
@@ -614,11 +620,15 @@ describe("PlansScreen", () => {
         const lines = value.render(100);
         assert.equal(lines.length, 17);
         assert.match(lines[0]!, /\[Plans\]  Tasks · 2 in \.pi\/plans/);
-        assert.ok(lines.some((line) => line.includes("› ◐ foo ship the widget 1/2")));
-        assert.ok(
-            lines.some((line) => line.startsWith("  ○ bar other plan 0/0")),
-            "one row per plan",
-        );
+        const sidebar = lines.slice(2, 8).map((line) => line.split("│")[0]!.trimEnd());
+        assert.deepEqual(sidebar, [
+            "› ◐ foo",
+            "    ship the widget",
+            "    1/2",
+            "  ○ bar",
+            "    other plan",
+            "    0/0",
+        ]);
         assert.ok(
             lines.some((line) => line.includes("│ ◐ foo ship the widget 1/2")),
             "the header shows the plan's progress",
@@ -810,10 +820,17 @@ describe("PlansScreen", () => {
         assert.ok(lines.some((line) => line.includes("? broken unreadable")));
     });
 
-    it("selects a plan with a click on its sidebar row", () => {
+    it("scrolls the plans so the selected one stays in the sidebar window", () => {
+        const many = Array.from({ length: 6 }, (_, i) => ({ ...bar, id: `p${i}` }));
+        const { value } = screen("p5", 10, [], themeStub().theme, many);
+        const sidebar = value.render(100).map((line) => line.split("│")[0]!.trimEnd());
+        assert.ok(sidebar.includes("› ○ p5"), "the selected plan is in view");
+        assert.ok(!sidebar.some((line) => /○ p[0-3]$/.test(line)), "the plans above it scrolled out");
+    });
+    it("selects a plan with a click on any of its sidebar rows", () => {
         const { value } = screen("foo");
         value.render(100);
-        value.handleMouse({ type: "click", button: "left", x: 1, y: 3 } as any);
+        value.handleMouse({ type: "click", button: "left", x: 1, y: 6 } as any);
         assert.ok(value.render(100).some((line) => line.includes("other goal")));
     });
 
