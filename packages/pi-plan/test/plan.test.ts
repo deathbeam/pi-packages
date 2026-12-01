@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { describe, it } from "vitest";
 import { PlansScreen } from "../src/inspector.ts";
-import { listPlans, nextTask, type Plan, type PlanTask } from "../src/store.ts";
+import { listPlans, nextTask, planCount, planStatus, type Plan, type PlanTask } from "../src/store.ts";
 import { call, create, plan, project, setup, strip as plain, task, wire, type Setup } from "./helpers.ts";
 
 function themeStub() {
@@ -82,9 +82,9 @@ describe("plan_task", () => {
         const next = await call(setup_, "plan_task", { plan: "foo", ...wire });
 
         assert.equal(first.details.id, "t1");
-        assert.match(text(first), /^t1 \[todo\] render the widget\nfoo 0\/1$/m);
+        assert.match(text(first), /^t1 \[pending\] render the widget\nfoo 0\/1$/m);
         assert.equal(next.details.id, "t2");
-        assert.match(text(next), /^t2 \[todo\] wire the tool — dependsOn t1\nfoo 0\/2$/m);
+        assert.match(text(next), /^t2 \[pending\] wire the tool — dependsOn t1\nfoo 0\/2$/m);
         assert.deepEqual(
             stored(setup_, "foo").tasks.map((item) => item.id),
             ["t1", "t2"],
@@ -95,12 +95,12 @@ describe("plan_task", () => {
     it("keeps imported statuses, details and notes", async () => {
         const setup_ = setup(project());
         await create(setup_, [
-            task({ title: "a", goal: "x", detail: "src/a.ts", status: "done", notes: ["dropped the cache"] }),
-            task({ title: "b", goal: "y", detail: "src/b.ts", status: "doing" }),
+            task({ title: "a", goal: "x", detail: "src/a.ts", status: "completed", notes: ["dropped the cache"] }),
+            task({ title: "b", goal: "y", detail: "src/b.ts", status: "in_progress" }),
         ]);
 
         const imported = stored(setup_, "foo");
-        assert.equal(imported.tasks[0]!.status, "done");
+        assert.equal(imported.tasks[0]!.status, "completed");
         assert.deepEqual(imported.tasks[0]!.notes, ["dropped the cache"]);
         assert.equal(imported.tasks[0]!.detail, "src/a.ts");
     });
@@ -148,7 +148,7 @@ describe("plan_task", () => {
         const added = stored(setup_, "foo").tasks[0]!;
         assert.deepEqual(added.dependsOn, []);
         assert.deepEqual(added.notes, []);
-        assert.equal(added.status, "todo");
+        assert.equal(added.status, "pending");
         assert.equal(added.detail, "src/widget.ts");
     });
 
@@ -166,10 +166,10 @@ describe("plan_update", () => {
         const first = await call(setup_, "plan_update", {
             plan: "foo",
             task: "t1",
-            status: "done",
+            status: "completed",
             note: "npm test: 1 passed",
         });
-        assert.match(text(first), /t1 \[done\]/);
+        assert.match(text(first), /t1 \[completed\]/);
         assert.match(text(first), /^foo 1\/2$/m);
         assert.doesNotMatch(text(first), /goal:/);
 
@@ -183,7 +183,7 @@ describe("plan_update", () => {
         await create(setup_);
         const result = await call(setup_, "plan_update", { plan: "foo", task: "t1", note: "delegate reported back" });
 
-        assert.match(text(result), /t1 \[todo\] render the widget/);
+        assert.match(text(result), /t1 \[pending\] render the widget/);
         assert.deepEqual(stored(setup_, "foo").tasks[0]!.notes, ["delegate reported back"]);
     });
 
@@ -203,7 +203,10 @@ describe("plan_update", () => {
 
         await assert.rejects(call(setup_, "plan_update", { plan: "foo", task: "t1" }), /needs status or note/);
         await assert.rejects(call(setup_, "plan_update", { plan: "foo" }), /needs task, or a note/);
-        await assert.rejects(call(setup_, "plan_update", { plan: "foo", task: "t9", status: "done" }), /no task t9/);
+        await assert.rejects(
+            call(setup_, "plan_update", { plan: "foo", task: "t9", status: "completed" }),
+            /no task t9/,
+        );
         await assert.rejects(call(setup_, "plan_update", { plan: "nope", note: "x" }), /No plan nope/);
     });
 });
@@ -214,14 +217,17 @@ describe("plan_get", () => {
         await create(setup_);
 
         const whole = await call(setup_, "plan_get", { plan: "foo" });
-        assert.match(text(whole), /# Plan foo: ship the widget \(0\/2 done\)/);
+        assert.match(text(whole), /# Plan foo: ship the widget \(0\/2 closed\)/);
         assert.match(text(whole), /## Goal\nthe widget ships/);
         assert.match(text(whole), /## Detail\nsrc\/widget\.ts renders nothing yet/);
-        assert.match(text(whole), /## Tasks\nt1 \[todo\] render the widget\nt2 \[todo\] wire the tool — dependsOn t1/);
+        assert.match(
+            text(whole),
+            /## Tasks\nt1 \[pending\] render the widget\nt2 \[pending\] wire the tool — dependsOn t1/,
+        );
         assert.doesNotMatch(text(whole), /### Detail/, "the overview carries rows, not every brief");
 
         const slice = await call(setup_, "plan_get", { plan: "foo", task: "t2" });
-        assert.match(text(slice), /## Task t2 \[todo\]: wire the tool/);
+        assert.match(text(slice), /## Task t2 \[pending\]: wire the tool/);
         assert.match(text(slice), /Depends on: t1/);
         assert.match(text(slice), /### Goal\nnpm run check: no errors/);
         assert.doesNotMatch(text(slice), /render the widget/);
@@ -240,7 +246,7 @@ describe("plan_get", () => {
         await create(setup_);
 
         const whole = await call(setup_, "plan_get", { plan: "foo", task: "null" });
-        assert.match(text(whole), /## Tasks\nt1 \[todo\] render the widget/);
+        assert.match(text(whole), /## Tasks\nt1 \[pending\] render the widget/);
 
         await assert.rejects(call(setup_, "plan_get", { plan: "foo", task: "t9" }), /no task t9/);
         await assert.rejects(call(setup_, "plan_get", { plan: "missing" }), /No plan missing/);
@@ -274,7 +280,7 @@ describe("plan_list", () => {
 
         assert.equal(
             text(result),
-            ["t1 [todo] render the widget", "t2 [todo] wire the tool — dependsOn t1"].join("\n"),
+            ["t1 [pending] render the widget", "t2 [pending] wire the tool — dependsOn t1"].join("\n"),
         );
         assert.equal(result.details.plan.id, "foo");
 
@@ -310,7 +316,7 @@ describe("plan_list", () => {
                 name: "old",
                 goal: "g",
                 context: "c",
-                tasks: [{ id: "t1", title: "a", blockedBy: [], doneWhen: "x", status: "todo", notes: [] }],
+                tasks: [{ id: "t1", title: "a", blockedBy: [], doneWhen: "x", status: "pending", notes: [] }],
             }),
         );
         // The plan shell is current but the tasks keep the old fields, so the whole file stays unreadable.
@@ -322,12 +328,14 @@ describe("plan_list", () => {
                 goal: "g",
                 detail: "d",
                 notes: [],
-                tasks: [{ id: "t1", title: "a", where: "x", blockedBy: [], doneWhen: "y", status: "todo", notes: [] }],
+                tasks: [
+                    { id: "t1", title: "a", where: "x", blockedBy: [], doneWhen: "y", status: "pending", notes: [] },
+                ],
             }),
         );
         // A current shell with an unusable task field is no plan either: the inspector would crash on it.
         for (const [file, task] of [
-            ["bad-detail", { title: "a", goal: "g", detail: 5, status: "todo" }],
+            ["bad-detail", { title: "a", goal: "g", detail: 5, status: "pending" }],
             ["bad-status", { title: "a", goal: "g", detail: "d", status: "paused" }],
         ] as const)
             writeFileSync(
@@ -343,6 +351,47 @@ describe("plan_list", () => {
         assert.match(text(result), /\? bad-detail unreadable/);
         assert.match(text(result), /\? bad-status unreadable/);
         await assert.rejects(call(setup_, "plan_get", { plan: "half" }), /No plan half/);
+    });
+});
+
+describe("legacy plans", () => {
+    it("maps the old statuses on read and writes the new ones back", async () => {
+        const setup_ = setup(project());
+        const dir = join(setup_.ctx.cwd, ".pi", "plans");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+            join(dir, "old.json"),
+            JSON.stringify({
+                id: "old",
+                title: "old plan",
+                goal: "g",
+                detail: "d",
+                notes: [],
+                tasks: ["todo", "doing", "done", "blocked"].map((status, index) => ({
+                    id: `t${index + 1}`,
+                    title: `task ${index + 1}`,
+                    goal: "y",
+                    detail: "z",
+                    dependsOn: [],
+                    status,
+                    notes: [],
+                })),
+            }),
+        );
+
+        const listed = await call(setup_, "plan_list", { plan: "old" });
+        assert.equal(
+            text(listed),
+            ["t1 [pending] task 1", "t2 [in_progress] task 2", "t3 [completed] task 3", "t4 [blocked] task 4"].join(
+                "\n",
+            ),
+        );
+
+        await call(setup_, "plan_update", { plan: "old", task: "t2", note: "carried over" });
+        assert.deepEqual(
+            stored(setup_, "old").tasks.map((item) => item.status),
+            ["pending", "in_progress", "completed", "blocked"],
+        );
     });
 });
 
@@ -363,7 +412,7 @@ describe("/plan", () => {
 
         await setup_.commands.plan!.handler("foo", setup_.ctx);
         assert.match(setup_.notes.at(-1)!, /## Goal\nthe widget ships/);
-        assert.match(setup_.notes.at(-1)!, /## Task t1 \[todo\]: render the widget/);
+        assert.match(setup_.notes.at(-1)!, /## Task t1 \[pending\]: render the widget/);
     });
 
     it("opens the picker as a full-screen overlay", async () => {
@@ -416,17 +465,31 @@ describe("nextTask", () => {
                 goal: "y",
                 detail: "",
                 dependsOn: [],
-                status: "todo",
+                status: "pending",
                 notes: [],
                 ...task,
             })),
         };
     }
 
-    it("skips a todo task whose dependency is open", () => {
+    it("skips a pending task whose dependency is open", () => {
         assert.equal(nextTask(plan([{ dependsOn: ["t2"] }, {}]))?.id, "t2");
         assert.equal(nextTask(plan([{}, { dependsOn: ["t1"] }]))?.id, "t1");
-        assert.equal(nextTask(plan([{ status: "doing" }, { dependsOn: ["t1"] }])), undefined);
+        assert.equal(nextTask(plan([{ status: "in_progress" }, { dependsOn: ["t1"] }])), undefined);
+    });
+
+    it("treats a cancelled task as closed but not as a satisfied dependency", () => {
+        assert.equal(nextTask(plan([{ status: "completed" }, { dependsOn: ["t1"] }]))?.id, "t2");
+        assert.equal(nextTask(plan([{ status: "cancelled" }, { dependsOn: ["t1"] }])), undefined);
+        assert.equal(nextTask(plan([{ status: "cancelled" }, {}]))?.id, "t2");
+    });
+
+    it("counts a cancelled task as closed in the plan's progress and status", () => {
+        const mixed = plan([{ status: "completed" }, { status: "cancelled" }]);
+
+        assert.equal(planCount(mixed), "2/2");
+        assert.equal(planStatus(mixed), "completed");
+        assert.equal(planStatus(plan([{ status: "completed" }, { status: "blocked" }])), "pending");
     });
 });
 
@@ -444,7 +507,7 @@ describe("PlansScreen", () => {
                 goal: "npm test: 1 passed",
                 detail: "src/widget.ts",
                 dependsOn: [],
-                status: "done",
+                status: "completed",
                 notes: ["dropped the cache"],
             },
             {
@@ -453,7 +516,7 @@ describe("PlansScreen", () => {
                 goal: "npm run check",
                 detail: "src/tool.ts",
                 dependsOn: ["t1"],
-                status: "doing",
+                status: "in_progress",
                 notes: ["npm run check: no errors", "wired the dispatcher"],
             },
         ],
@@ -502,7 +565,7 @@ describe("PlansScreen", () => {
         assert.ok(lines.some((line) => line.includes("◐ t2 wire the tool") && !line.includes("after")));
         assert.ok(lines.some((line) => line.includes("◐ t2 wire the tool")));
         assert.ok(!lines.some((line) => /wire the tool.*t2$/.test(line.trimEnd())), "the id stays on the left");
-        assert.ok(!lines.some((line) => line.includes("dropped the cache")), "a done task is one line");
+        assert.ok(!lines.some((line) => line.includes("dropped the cache")), "a completed task is one line");
         // The bottom rule and footer close the screen, so the counter is the third-to-last row.
         assert.ok(lines.at(-3)!.endsWith("1–11/26"), "the tasks scroll under the counter");
         for (const line of lines) assert.ok(visibleWidth(line) <= 100);
@@ -512,7 +575,7 @@ describe("PlansScreen", () => {
         assert.ok(value.render(100).some((line) => line.trimEnd().includes("Detail ─")));
     });
 
-    it("labels a done task's notes once the details are expanded", () => {
+    it("labels a completed task's notes once the details are expanded", () => {
         const { value } = screen("foo", 40);
         assert.ok(!value.render(100).some((line) => line.includes("dropped the cache")));
 
@@ -535,7 +598,7 @@ describe("PlansScreen", () => {
 
     it("puts the blockers after the title instead of at the right edge", () => {
         const { value } = screen("foo", 40);
-        foo.tasks[0]!.status = "todo";
+        foo.tasks[0]!.status = "pending";
         try {
             const lines = value.render(100).map(plain);
             assert.match(
@@ -543,7 +606,7 @@ describe("PlansScreen", () => {
                 /│ +◐ t2 wire the tool · dependsOn t1$/,
             );
         } finally {
-            foo.tasks[0]!.status = "done";
+            foo.tasks[0]!.status = "completed";
         }
     });
 
@@ -619,7 +682,7 @@ describe("PlansScreen", () => {
             "wired the dispatcher",
         ]);
         assert.equal(rows[start - 1], "", "a blank row separates the blocks");
-        assert.equal(rows[rows.indexOf("✓ t1 render the widget") + 1], "", "a done task stays one row");
+        assert.equal(rows[rows.indexOf("✓ t1 render the widget") + 1], "", "a completed task stays one row");
 
         const marked: any = {
             fg: (color: string, text: string) => `<${color}>${text}`,

@@ -58,8 +58,8 @@ export default function (pi: ExtensionAPI) {
             "Create a plan for multi-step work in this project: its goal and detail, then plan_task for each verifiable step",
         promptGuidelines: [
             "When another agent works a task, run `plan_get` with the plan and task and open its brief with that output, unchanged; update the plan here from the agent's result, since a second writer would overwrite plan state.",
-            "`plan_update` a task to `doing` when work starts, to `done` only after its goal's check passed and with the result in the note (for example `npm test -- packages/x: 42 passed`), and to `blocked` with what remains while its outcome is unproven.",
-            "When the last task is `done`, run the plan `goal`'s check and record the result as a plan note.",
+            "`plan_update` a task to `in_progress` when work starts, to `completed` only after its goal's check passed and with the result in the note (for example `npm test -- packages/x: 42 passed`), to `blocked` with what remains while its outcome is unproven, and to `cancelled` with the reason when the task is dropped (the user decided against it, or another task superseded it).",
+            "When the last task is `completed` or `cancelled`, run the plan `goal`'s check and record the result as a plan note.",
             'When the user refers to a plan by a loose name ("continue the npc draft"), run `plan_list`, then `plan_get` with the matching `plan` id.',
         ],
         parameters: Type.Object({
@@ -115,7 +115,7 @@ export default function (pi: ExtensionAPI) {
             dependsOn: Type.Optional(
                 Type.Array(Type.String(), { description: "Task ids this task waits on, such as t1." }),
             ),
-            status: Type.Optional(StringEnum(STATUSES, { description: "Defaults to todo." })),
+            status: Type.Optional(StringEnum(STATUSES, { description: "Defaults to pending." })),
             notes: Type.Optional(
                 Type.Array(Type.String(), { description: "Existing notes or log lines for this task." }),
             ),
@@ -142,7 +142,7 @@ export default function (pi: ExtensionAPI) {
                 goal: params.goal,
                 detail: params.detail,
                 dependsOn,
-                status: (params.status ?? "todo") as PlanStatus,
+                status: (params.status ?? "pending") as PlanStatus,
                 notes: taskList(params.notes, `${id} notes`),
             };
             plan.tasks.push(task);
@@ -178,7 +178,11 @@ export default function (pi: ExtensionAPI) {
             task: Type.Optional(
                 Type.String({ description: "Task id to change; omit to add a note to the plan instead." }),
             ),
-            status: Type.Optional(StringEnum(STATUSES, { description: "The task's new state." })),
+            status: Type.Optional(
+                StringEnum(STATUSES, {
+                    description: "The task's new state; blocked and cancelled need a note saying what remains or why.",
+                }),
+            ),
             note: Type.Optional(
                 Type.String({
                     description: "The note to append.",

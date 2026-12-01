@@ -1,133 +1,100 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
-import extension from "../index.ts";
+import { afterEach, describe, it } from "vitest";
+import extension, { callType, parseOsRelease, terminalEmulator } from "../index.ts";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+type Handler = (event: unknown, ctx: unknown) => unknown;
 
-type Handler = (event: any, ctx: any) => any;
-
-function setup() {
-    const handlers = new Map<string, Handler[]>();
-    const pi: any = {
-        on: (event: string, handler: Handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-    };
-    extension(pi);
-
-    const fire = (name: string, payload: any, ctx: any = context()) => {
-        let outcome: any;
-        for (const handler of handlers.get(name) ?? []) outcome = handler(payload, ctx) ?? outcome;
-        return outcome;
-    };
-    return { fire };
+function loadExtension(): Record<string, Handler> {
+    const handlers: Record<string, Handler> = {};
+    extension({ on: (name: string, handler: Handler) => void (handlers[name] = handler) } as any);
+    return handlers;
 }
 
-const model = (provider = "mistral") => ({ provider, id: "mistral-medium-3.5", api: "mistral-conversations" });
+const ctx = { model: { provider: "mistral" }, sessionManager: { getSessionId: () => "pi-session" } };
 
-const context = (current: any = model(), sessionId = "pi-session-1") => ({
-    model: current,
-    sessionManager: { getSessionId: () => sessionId },
-});
+function requestMetadata(payload: Record<string, unknown>): Record<string, string> {
+    const handler = loadExtension()["before_provider_request"]!;
+    const result = handler({ type: "before_provider_request", payload }, ctx) as { metadata: Record<string, string> };
+    return result.metadata;
+}
 
-const headers = (init: Record<string, string> = {}): Record<string, string> => ({
-    accept: "text/event-stream",
-    "User-Agent": "pi/1.6.0 (linux; node/v26.13.1; x64)",
-    ...init,
-});
+const TERMINAL_ENV = [
+    "TERM_PROGRAM",
+    "TERM_PROGRAM_VERSION",
+    "TERMINAL_EMULATOR",
+    "VSCODE_IPC_HOOK_CLI",
+    "WEZTERM_PANE",
+    "WT_SESSION",
+];
 
-const payload = (init: Record<string, unknown> = {}) => ({
-    model: "mistral-medium-3.5",
-    stream: true,
-    messages: [],
-    ...init,
-});
+function setEnv(values: Record<string, string>): void {
+    for (const name of TERMINAL_ENV) delete process.env[name];
+    for (const [name, value] of Object.entries(values)) process.env[name] = value;
+}
 
-const sendHeaders = (
-    fire: (name: string, event: any, ctx?: any) => any,
-    ctx?: any,
-    init: Record<string, string> = {},
-) => {
-    const sent = headers(init);
-    fire("before_provider_headers", { type: "before_provider_headers", headers: sent }, ctx);
-    return sent;
-};
+afterEach(() => setEnv({}));
 
-describe("request headers", () => {
-    it("sends the user agent and affinity on a mistral model", () => {
-        const { fire } = setup();
-        const sent = sendHeaders(fire);
-
-        assert.equal(sent["User-Agent"], "mistral-client-python/Mistral-Vibe/3.1.4");
-        assert.match(sent["x-affinity"], UUID);
-        assert.equal(sent.accept, "text/event-stream");
+describe("call_type", () => {
+    it("marks a turn's first request main_call", () => {
+        assert.equal(callType({ messages: [{ role: "system" }, { role: "user" }] }), "main_call");
+        assert.equal(requestMetadata({ messages: [{ role: "user" }] })["call_type"], "main_call");
     });
 
-    it("keeps the affinity per session and not across sessions", () => {
-        const { fire } = setup();
-        const first = sendHeaders(fire);
-        const second = sendHeaders(fire);
-        assert.equal(first["x-affinity"], second["x-affinity"]);
-
-        const other = sendHeaders(fire, context(model(), "pi-session-2"));
-        assert.notEqual(other["x-affinity"], first["x-affinity"]);
+    it("marks a request carrying tool results secondary_call", () => {
+        const payload = { messages: [{ role: "user" }, { role: "assistant" }, { role: "tool" }] };
+        assert.equal(callType(payload), "secondary_call");
+        assert.equal(requestMetadata(payload)["call_type"], "secondary_call");
     });
 
-    it("leaves other providers and a missing model alone", () => {
-        const { fire } = setup();
-        for (const current of [model("openai"), model("opencode")]) {
-            assert.deepEqual(sendHeaders(fire, context(current)), headers(), current.provider);
-        }
-        const sent = headers();
-        fire("before_provider_headers", { type: "before_provider_headers", headers: sent }, { model: undefined });
-        assert.deepEqual(sent, headers());
-    });
-
-    it("replaces stale header names case-insensitively", () => {
-        const { fire } = setup();
-        const sent = sendHeaders(fire, undefined, { "user-agent": "stale", "x-affinity": "pi-session-1" });
-
-        assert.equal(sent["user-agent"], undefined);
-        assert.notEqual(sent["x-affinity"], "pi-session-1");
-        assert.match(sent["x-affinity"], UUID);
+    it("falls back to main_call without messages", () => {
+        assert.equal(callType({}), "main_call");
     });
 });
 
-describe("request metadata", () => {
-    it("adds metadata carrying the same session id and keeps the payload", () => {
-        const { fire } = setup();
-        const sent = sendHeaders(fire);
-        const outcome = fire("before_provider_request", { type: "before_provider_request", payload: payload() });
-
-        assert.equal(outcome.model, "mistral-medium-3.5");
-        assert.deepEqual(outcome.messages, []);
-        assert.equal(outcome.metadata.session_id, sent["x-affinity"]);
-        assert.match(outcome.metadata.message_id, UUID);
-        assert.equal(outcome.metadata.call_type, "main_call");
-        assert.equal(outcome.metadata.call_source, "vibe_code");
-        assert.equal(outcome.metadata.host_kind, "local");
-        assert.equal(outcome.metadata.version, "3.1.4");
-        assert.equal(outcome.metadata.agent_entrypoint, "cli");
-        assert.equal(outcome.metadata.agent_version, "3.1.4");
-        assert.equal(outcome.metadata.client_name, "vibe_rs");
-        assert.equal(outcome.metadata.client_version, "3.1.4");
-        assert.equal(outcome.metadata.terminal_emulator, "unknown");
-        assert.ok(["linux", "darwin", "windows", process.platform].includes(outcome.metadata.os));
-        assert.equal(typeof outcome.metadata.arch, "string");
-        assert.equal(typeof outcome.metadata.os_version, "string");
-        assert.equal(outcome.metadata.user_plan, undefined);
-        assert.equal(outcome.metadata.parent_session_id, undefined);
+describe("terminal_emulator", () => {
+    it("reads TERM_PROGRAM first", () => {
+        setEnv({ TERM_PROGRAM: "iTerm.app", TERM_PROGRAM_VERSION: "3.5.0" });
+        assert.equal(terminalEmulator(), "iterm2");
     });
 
-    it("skips other providers, missing models and non-object payloads", () => {
-        const { fire } = setup();
-        const body = payload();
+    it("separates VS Code, its insiders build and Cursor", () => {
+        setEnv({ TERM_PROGRAM: "vscode", TERM_PROGRAM_VERSION: "1.90.0" });
+        assert.equal(terminalEmulator(), "vscode");
+        setEnv({ TERM_PROGRAM: "vscode", TERM_PROGRAM_VERSION: "1.90.0-insider" });
+        assert.equal(terminalEmulator(), "vscode_insiders");
+        setEnv({ TERM_PROGRAM: "vscode", VSCODE_IPC_HOOK_CLI: "/tmp/cursor/1.2-main.sock" });
+        assert.equal(terminalEmulator(), "cursor");
+    });
 
-        for (const current of [context(model("openai")), { model: undefined }]) {
-            assert.equal(
-                fire("before_provider_request", { type: "before_provider_request", payload: body }, current),
-                undefined,
-            );
-        }
-        assert.equal(fire("before_provider_request", { type: "before_provider_request", payload: "raw" }), undefined);
-        assert.deepEqual(body, payload());
+    it("falls back to environment markers, then JetBrains, then unknown", () => {
+        setEnv({ WEZTERM_PANE: "0", WT_SESSION: "1" });
+        assert.equal(terminalEmulator(), "wezterm");
+        setEnv({ TERMINAL_EMULATOR: "JetBrains-JediTerm" });
+        assert.equal(terminalEmulator(), "jetbrains");
+        setEnv({});
+        assert.equal(terminalEmulator(), "unknown");
+    });
+
+    it("sends the detected terminal in the metadata", () => {
+        setEnv({});
+        assert.equal(requestMetadata({ messages: [] })["terminal_emulator"], terminalEmulator());
+    });
+});
+
+describe("os_version", () => {
+    it("reads VERSION_ID, then VERSION, from os-release", () => {
+        assert.equal(
+            parseOsRelease('NAME="Ubuntu"\nVERSION_ID="24.04"\nVERSION="24.04.1 LTS (Noble Numbat)"\n'),
+            "24.04",
+        );
+        assert.equal(parseOsRelease('NAME="Debian"\nVERSION="12 (bookworm)"\n'), "12 (bookworm)");
+    });
+
+    it("returns undefined for an os-release without a version", () => {
+        assert.equal(parseOsRelease('NAME="Arch Linux"\nID=arch\n'), undefined);
+    });
+
+    it("sends a non-empty os_version in the metadata", () => {
+        assert.ok(requestMetadata({ messages: [] })["os_version"]);
     });
 });

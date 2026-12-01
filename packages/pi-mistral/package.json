@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-mistral",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Mistral models through the built-in mistral provider for Pi",
   "type": "module",
   "license": "MIT",

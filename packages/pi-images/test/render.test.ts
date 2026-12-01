@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { initTheme } from "@earendil-works/pi-coding-agent";
 import { afterAll, describe, it } from "vitest";
 import { cleanupTempDirs, tempDir, writeSettings } from "./helpers.ts";
-import index, { hardBreaks } from "../index.ts";
+import index, { hardBreaks, markdownRows } from "../index.ts";
 
 const project = tempDir("pi-images-project-");
 const tools: Record<string, any> = {};
-const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
+const theme: any = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
 const longPrompt = ["START", ...Array(10).fill("a very detailed prompt"), "END"].join("\n");
 
 index({ on: () => {}, registerTool: (tool: any) => (tools[tool.name] = tool) } as any);
 writeSettings(project, { generate: "inferhub/cb/gemini-3.0-pro-image" });
+initTheme("dark");
 
 function render(prompt: string, { expanded = false, width = 80 } = {}): string[] {
     const context = { expanded, cwd: project, keyHint: (_key: string, hint: string) => `ctrl+o ${hint}` };
@@ -51,5 +53,14 @@ describe("hardBreaks", () => {
     it("turns a lone newline into a hard break, but not inside a fence", () => {
         assert.equal(hardBreaks("a\nb"), "a  \nb");
         assert.equal(hardBreaks("```\na\nb\n```"), "```\na\nb\n```");
+    });
+});
+
+describe("markdownRows", () => {
+    it("serves the second render of the same text from the cache", () => {
+        const text = "# Title\n\nA body line that wraps";
+        const rows = markdownRows(theme, text, 80);
+        assert.equal(markdownRows(theme, text, 80), rows, "the same rows were rendered again");
+        assert.notEqual(markdownRows(theme, text, 40), rows, "the width is not part of the key");
     });
 });

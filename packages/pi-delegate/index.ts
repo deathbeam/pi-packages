@@ -24,7 +24,6 @@ import {
     resultFallback,
     resultHeader,
     reviveHint,
-    SPINNER_INTERVAL_MS,
     statusText,
     tally,
     textParts,
@@ -124,7 +123,7 @@ async function withIsolation(
 
 /** Status icon, identity, and the muted detail line: the row the widget and delegate_list both show. */
 function jobRow(theme: Theme, job: InspectJob, now: number): string {
-    return `${statusText(theme, job.status, now)} ${jobIdentity(theme, job)} ${theme.fg("muted", jobLine(job, elapsedMs(job, now)))}`;
+    return `${statusText(theme, job.status)} ${jobIdentity(theme, job)} ${theme.fg("muted", jobLine(job, elapsedMs(job, now)))}`;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -256,7 +255,7 @@ export default function (pi: ExtensionAPI) {
         const now = Date.now();
         const { shown, hidden } = widgetJobs(jobs);
         const counts = tally(jobs.length, store.all(), now);
-        const lines = [`${statusText(theme, "running", now)} ${theme.fg("muted", counts)}`];
+        const lines = [`${statusText(theme, "running")} ${theme.fg("muted", counts)}`];
         for (const job of shown) {
             lines.push(jobRow(theme, job, now));
             const { tool, result } = lastToolCall(job);
@@ -278,7 +277,8 @@ export default function (pi: ExtensionAPI) {
     }
 
     function syncTicker(ctx: ExtensionContext) {
-        if (store.live().length > 0) ticker ??= setInterval(() => refreshWidget(ctx), SPINNER_INTERVAL_MS);
+        // Elapsed time is the only row the widget cannot get from a store change, so it redraws once a second.
+        if (store.live().length > 0) ticker ??= setInterval(() => refreshWidget(ctx), 1000);
         else if (ticker) {
             clearInterval(ticker);
             ticker = undefined;

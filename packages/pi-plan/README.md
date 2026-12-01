@@ -7,6 +7,8 @@ The bundled `prepare-plan` skill writes a plan, and `import-plan` migrates exist
 
 Plans live in `.pi/plans/<id>.json` at the repository root. Add `.pi/plans/` to `.gitignore` if the first `plan` call cannot write it to `.git/info/exclude`.
 
+A task is `pending`, `in_progress`, `completed`, `cancelled` (dropped, with the reason in its notes) or `blocked` (started but stuck, or its outcome unproven). `completed` and `cancelled` both count as closed in the progress count, and a task waiting on a `cancelled` dependency stays blocked until the plan cancels or rewrites it.
+
 ## Installation
 
 ```sh

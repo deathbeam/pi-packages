@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeAll, beforeEach, describe, it } from "vitest";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import extension, { hardBreaks } from "../index.ts";
+import extension, { hardBreaks, markdownRows } from "../index.ts";
 
 const realFetch = globalThis.fetch;
 const calls: { url: string; init: any }[] = [];
 const tools: Record<string, any> = {};
 
-const renderTheme = { fg: (_c: string, s: string) => s, bold: (s: string) => s };
+const renderTheme: any = { fg: (_c: string, s: string) => s, bold: (s: string) => s };
 const renderContext = {
     isError: false,
     keyHint: (_binding: string, description: string) => `ctrl+o ${description}`,
@@ -187,6 +187,14 @@ describe("pi-keenable", () => {
         it("turns a lone newline into a hard break, but not inside a fence", () => {
             assert.equal(hardBreaks("a\nb"), "a  \nb");
             assert.equal(hardBreaks("```\na\nb\n```"), "```\na\nb\n```");
+        });
+    });
+    describe("markdownRows", () => {
+        it("serves the second render of the same text from the cache", () => {
+            const text = "# Title\n\nA body line that wraps";
+            const rows = markdownRows(renderTheme, text, 80);
+            assert.equal(markdownRows(renderTheme, text, 80), rows, "the same rows were rendered again");
+            assert.notEqual(markdownRows(renderTheme, text, 40), rows, "the width is not part of the key");
         });
     });
 

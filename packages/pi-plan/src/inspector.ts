@@ -12,7 +12,7 @@ import {
     visibleWidth,
 } from "@earendil-works/pi-tui";
 import { hardBreaks, planSummary, taskLines } from "./format.ts";
-import { nextTask, noteItem, type Plan, type PlanList, type PlanStatus, type PlanTask } from "./store.ts";
+import { isClosed, nextTask, noteItem, type Plan, type PlanList, type PlanStatus, type PlanTask } from "./store.ts";
 
 type PlansScreenOptions = {
     plans: Plan[];
@@ -71,10 +71,11 @@ function field(theme: Theme, label: string, value: string, width: number): strin
 /** pi-delegate's tool rows tint a job by status; a task uses the same pi background tokens. */
 function blockBg(theme: Theme, status: PlanStatus): (text: string) => string {
     const bg = {
-        doing: "toolPendingBg",
+        in_progress: "toolPendingBg",
         blocked: "toolErrorBg",
-        done: "toolSuccessBg",
-        todo: "userMessageBg",
+        completed: "toolSuccessBg",
+        cancelled: "userMessageBg",
+        pending: "userMessageBg",
     } as const;
     return (text) => theme.bg(bg[status], text);
 }
@@ -91,7 +92,7 @@ function taskBlock(
     const inner = Math.max(1, width - 2);
     const groups = [
         taskLines(theme, plan, task, inner, current),
-        ...(!expanded && task.status === "done"
+        ...(!expanded && isClosed(task)
             ? []
             : [
                   field(theme, "Goal", task.goal, inner),
@@ -109,7 +110,7 @@ function taskBlock(
 
 /** Goal, tasks, detail and notes as sections; the headings show where the reader is in a long plan. */
 function taskRows(plan: Plan, theme: Theme, width: number, expanded: boolean): string[] {
-    const current = plan.tasks.find((task) => task.status === "doing") ?? nextTask(plan);
+    const current = plan.tasks.find((task) => task.status === "in_progress") ?? nextTask(plan);
     const blocks = plan.tasks.flatMap((task) => taskBlock(plan, task, theme, width, task === current, expanded));
     return [
         section(theme, "Goal", width),

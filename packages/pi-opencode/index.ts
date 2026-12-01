@@ -86,7 +86,7 @@ export default function (pi: ExtensionAPI): void {
         const declared = new Set(tools.map((tool) => tool.function?.name));
         const missing = GATE_TOOLS.filter((tool) => !declared.has(tool.function.name));
         if (missing.length === 0) return;
-        // A tool-less request (e.g. a title or summary) must not start calling the stand-ins.
+        // A tool-less loop request (e.g. --no-tools) must not start calling the stand-ins; summaries never reach this hook.
         return { ...event.payload, tools: [...tools, ...missing], ...(tools.length === 0 && { tool_choice: "none" }) };
     });
 }

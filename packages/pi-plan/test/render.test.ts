@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
+import { markdownRows } from "../src/format.ts";
 import { call, create, plan, project, setup, strip, task, wire, type Setup } from "./helpers.ts";
 
 /** Every token renders as plain text, so assertions read the stripped output directly. */
@@ -52,7 +53,7 @@ describe("plan_update", () => {
         const result = await call(setup_, "plan_update", {
             plan: "foo",
             task: "t1",
-            status: "done",
+            status: "completed",
             note: "npm test: 1 passed",
         });
 
@@ -99,6 +100,25 @@ describe("plan_update", () => {
             "○ foo ship the widget 0/2",
         ]);
     });
+
+    it("counts a cancelled task as closed, so the plan can finish without completing it", async () => {
+        const setup_ = setup(project());
+        await create(setup_);
+
+        const result = await call(setup_, "plan_update", {
+            plan: "foo",
+            task: "t1",
+            status: "cancelled",
+            note: "superseded by t2",
+        });
+
+        assert.deepEqual(view(setup_, "plan_update", result), [
+            "",
+            "✗ t1 render the widget",
+            "  superseded by t2",
+            "○ foo ship the widget 1/2",
+        ]);
+    });
 });
 
 describe("plan_get", () => {
@@ -108,10 +128,10 @@ describe("plan_get", () => {
         const lines = view(setup_, "plan_get", await call(setup_, "plan_get", { plan: "foo" }), true);
 
         assert.equal(lines[0], "");
-        assert.equal(lines[1], "Plan foo: ship the widget (0/2 done)");
+        assert.equal(lines[1], "Plan foo: ship the widget (0/2 closed)");
         assert.ok(lines.includes("Tasks"));
-        assert.ok(lines.includes("t1 [todo] render the widget"));
-        assert.ok(lines.includes("t2 [todo] wire the tool — dependsOn t1"));
+        assert.ok(lines.includes("t1 [pending] render the widget"));
+        assert.ok(lines.includes("t2 [pending] wire the tool — dependsOn t1"));
         assert.ok(lines.includes("the widget ships"));
         assert.ok(lines.includes("src/widget.ts renders nothing yet"));
     });
@@ -121,7 +141,7 @@ describe("plan_get", () => {
         await create(setup_);
         const lines = view(setup_, "plan_get", await call(setup_, "plan_get", { plan: "foo", task: "t2" }), true);
 
-        assert.ok(lines.includes("Plan foo: ship the widget (0/2 done)"));
+        assert.ok(lines.includes("Plan foo: ship the widget (0/2 closed)"));
         assert.ok(lines.includes("Depends on: t1"));
         assert.ok(lines.includes("npm run check: no errors"));
         assert.ok(lines.includes("src/tool.ts"));
@@ -158,8 +178,8 @@ describe("plan_list", () => {
         await create(setup_);
         await call(setup_, "plan", { plan: "second", title: "second plan", goal: "g", detail: "d" });
         await call(setup_, "plan_task", { plan: "second", ...task() });
-        await call(setup_, "plan_update", { plan: "foo", task: "t1", status: "done" });
-        await call(setup_, "plan_update", { plan: "foo", task: "t2", status: "doing" });
+        await call(setup_, "plan_update", { plan: "foo", task: "t1", status: "completed" });
+        await call(setup_, "plan_update", { plan: "foo", task: "t2", status: "in_progress" });
         writeFileSync(join(setup_.ctx.cwd, ".pi", "plans", "broken.json"), "{ not json");
 
         const lines = view(setup_, "plan_list", await call(setup_, "plan_list"));
@@ -200,11 +220,18 @@ describe("plan_list", () => {
             "○ t2 wire the tool · dependsOn t1",
         ]);
 
-        await call(setup_, "plan_update", { plan: "foo", task: "t1", status: "done" });
+        await call(setup_, "plan_update", { plan: "foo", task: "t1", status: "completed" });
         assert.deepEqual(view(setup_, "plan_list", await call(setup_, "plan_list", { plan: "foo" })), [
             "",
             "✓ t1 render the widget",
             "○ t2 wire the tool",
+        ]);
+
+        await call(setup_, "plan_update", { plan: "foo", task: "t1", status: "cancelled", note: "superseded" });
+        assert.deepEqual(view(setup_, "plan_list", await call(setup_, "plan_list", { plan: "foo" })), [
+            "",
+            "✗ t1 render the widget",
+            "○ t2 wire the tool · dependsOn t1",
         ]);
     });
 });
@@ -258,7 +285,7 @@ describe("call headers", () => {
 
     it("plan_task: the id and title, then its goal, brief, blockers and status", () => {
         const setup_ = setup(project());
-        const args = { plan: "foo", ...task(), dependsOn: ["t1"], status: "doing" };
+        const args = { plan: "foo", ...task(), dependsOn: ["t1"], status: "in_progress" };
         const lines = [
             "plan_task foo render the widget",
             "",
@@ -268,7 +295,7 @@ describe("call headers", () => {
             "",
             "dependsOn t1",
             "",
-            "doing",
+            "in_progress",
         ];
 
         assert.deepEqual(header(setup_, "plan_task", args), lines);
@@ -280,11 +307,11 @@ describe("call headers", () => {
         const args = {
             plan: "foo",
             task: "t1",
-            status: "done",
+            status: "completed",
             note: "npm test -- packages/pi-plan: 51 passed\n51 passed\n0 failed",
         };
         const lines = [
-            "plan_update foo t1 done",
+            "plan_update foo t1 completed",
             "",
             "npm test -- packages/pi-plan: 51 passed",
             "51 passed",
@@ -329,5 +356,15 @@ describe("call headers", () => {
             "plan_update foo",
         ]);
         assert.deepEqual(header(setup_, "plan_get", { plan: "foo", task: "null" }), ["plan_get foo"]);
+    });
+});
+
+describe("markdownRows", () => {
+    // render() runs every frame, so a body is lexed once per theme, width and text.
+    it("serves the second render of the same text from the cache", () => {
+        const text = "# Title\n\nA body line that wraps";
+        const rows = markdownRows(theme, text, 80);
+        assert.equal(markdownRows(theme, text, 80), rows, "the same rows were rendered again");
+        assert.notEqual(markdownRows(theme, text, 40), rows, "the width is not part of the key");
     });
 });

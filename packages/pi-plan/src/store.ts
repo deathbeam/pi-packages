@@ -38,7 +38,10 @@ export type PlanList = {
 };
 
 /** One status vocabulary for the tool results and the /plan overlay. */
-export const STATUSES = ["todo", "doing", "done", "blocked"] as const;
+export const STATUSES = ["pending", "in_progress", "completed", "cancelled", "blocked"] as const;
+
+/** Plans written before the rename keep the old words; they map on read, so every write stores a current one. */
+const RENAMED: Record<string, PlanStatus> = { todo: "pending", doing: "in_progress", done: "completed" };
 
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PLANS_IGNORE = ".pi/plans/";
@@ -94,10 +97,19 @@ function isPlan(value: unknown): value is Plan {
     );
 }
 
+/** A file without the current shape is no plan: old files stay unreadable instead of crashing a renderer. */
+function readPlanFile(file: string): Plan | undefined {
+    const value = JSON.parse(readFileSync(file, "utf8")) as Plan;
+    for (const task of Array.isArray(value?.tasks) ? value.tasks : []) {
+        const status = RENAMED[task?.status];
+        if (status) task.status = status;
+    }
+    return isPlan(value) ? value : undefined;
+}
+
 export function readPlan(root: string, id: string): Plan | undefined {
     try {
-        const value: unknown = JSON.parse(readFileSync(planPath(root, id), "utf8"));
-        return isPlan(value) ? value : undefined;
+        return readPlanFile(planPath(root, id));
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
         throw error;
@@ -137,9 +149,9 @@ export function listPlans(root: string): PlanList {
     const unreadable: string[] = [];
     for (const { file } of newest) {
         try {
-            const value: unknown = JSON.parse(readFileSync(join(plansDir(root), file), "utf8"));
-            if (!isPlan(value)) throw new Error("not a plan");
-            plans.push(value);
+            const plan = readPlanFile(join(plansDir(root), file));
+            if (!plan) throw new Error("not a plan");
+            plans.push(plan);
         } catch {
             unreadable.push(file.slice(0, -5));
         }
@@ -173,14 +185,19 @@ export function excludePlans(root: string): void {
     }
 }
 
-export function doneCount(plan: Plan): number {
-    return plan.tasks.filter((task) => task.status === "done").length;
+/** A task is closed once its work is over, finished or dropped; the reason for a drop lives in its notes. */
+export function isClosed(task: PlanTask): boolean {
+    return task.status === "completed" || task.status === "cancelled";
 }
 
-/** The first todo task whose blockers are all done, the one to dispatch next. */
+export function closedCount(plan: Plan): number {
+    return plan.tasks.filter(isClosed).length;
+}
+
+/** The first pending task whose blockers are all completed, the one to dispatch next. */
 export function nextTask(plan: Plan): PlanTask | undefined {
-    const done = new Set(plan.tasks.filter((task) => task.status === "done").map((task) => task.id));
-    return plan.tasks.find((task) => task.status === "todo" && task.dependsOn.every((id) => done.has(id)));
+    const completed = new Set(plan.tasks.filter((task) => task.status === "completed").map((task) => task.id));
+    return plan.tasks.find((task) => task.status === "pending" && task.dependsOn.every((id) => completed.has(id)));
 }
 
 export function taskLine(task: PlanTask): string {
@@ -197,7 +214,7 @@ export function noteItem(note: string): string[] {
 
 function planBlock(plan: Plan): string {
     return [
-        `# Plan ${plan.id}: ${plan.title} (${doneCount(plan)}/${plan.tasks.length} done)`,
+        `# Plan ${plan.id}: ${plan.title} (${closedCount(plan)}/${plan.tasks.length} closed)`,
         "",
         "## Goal",
         plan.goal,
@@ -251,11 +268,11 @@ export function tasksText(plan: Plan): string {
 }
 
 export function planCount(plan: Plan): string {
-    return `${doneCount(plan)}/${plan.tasks.length}`;
+    return `${closedCount(plan)}/${plan.tasks.length}`;
 }
 
-/** The plan's own status: done when every task is, doing while one is, todo otherwise. */
-export function planStatus(plan: Plan): Exclude<PlanStatus, "blocked"> {
-    if (plan.tasks.length && plan.tasks.every((task) => task.status === "done")) return "done";
-    return plan.tasks.some((task) => task.status === "doing") ? "doing" : "todo";
+/** The plan's own status: completed when every task is closed, in_progress while one is, pending otherwise. */
+export function planStatus(plan: Plan): Exclude<PlanStatus, "blocked" | "cancelled"> {
+    if (plan.tasks.length && plan.tasks.every(isClosed)) return "completed";
+    return plan.tasks.some((task) => task.status === "in_progress") ? "in_progress" : "pending";
 }

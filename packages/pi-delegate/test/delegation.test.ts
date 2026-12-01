@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterAll, beforeAll, describe, it, vi } from "vitest";
-import { SPINNER_INTERVAL_MS } from "../src/format.ts";
+import { elapsedMs } from "../src/format.ts";
 import {
     agentDir,
     baseCtx,
@@ -503,12 +503,13 @@ describe("inspector", () => {
             "inspector rows must fill the width",
         );
 
+        // The status mark is static; only the elapsed time of a running job moves the row.
+        const frozen = view.render(80)[2];
+        assert.match(frozen.split("│")[0], /◐/);
         const originalNow = Date.now;
         try {
-            Date.now = () => 0;
-            const frozen = view.render(80)[2];
-            Date.now = () => SPINNER_INTERVAL_MS;
-            assert.notEqual(view.render(80)[2], frozen, "running status spinner stayed frozen");
+            Date.now = () => originalNow() + 1000;
+            assert.notEqual(view.render(80)[2], frozen, "running job elapsed time stayed frozen");
         } finally {
             Date.now = originalNow;
         }

@@ -34,16 +34,19 @@ type ViewContext = { isError: boolean; keyHint: KeybindingHints["keyHint"] };
 /** What pi hands a call renderer: whether the row is expanded, and the expand keybinding. */
 type CallContext = { expanded: boolean; keyHint: KeybindingHints["keyHint"] };
 
-/** One glyph and color per status, so the results and the inspector never disagree. */
+/** One glyph and color per status; pi-delegate's STATUS_ICONS mirrors these (packages/pi-delegate/src/format.ts), so edit both together. */
 const STATUS = {
-    todo: { glyph: "○", color: "muted" },
-    doing: { glyph: "◐", color: "warning" },
-    done: { glyph: "✓", color: "success" },
+    pending: { glyph: "○", color: "muted" },
+    in_progress: { glyph: "◐", color: "warning" },
+    completed: { glyph: "✓", color: "success" },
     blocked: { glyph: "✗", color: "error" },
+    cancelled: { glyph: "✗", color: "muted" },
 } as const satisfies Record<PlanStatus, { glyph: string; color: string }>;
 
 /** pi caps a collapsed tool result at ten rows; the expansion shows all of them. */
 const COLLAPSED_LINES = 10;
+/** Rendered markdown by theme, then width and text: render() runs every frame and a body can be long. */
+const MARKDOWN_CACHE = new WeakMap<Theme, Map<string, string[]>>();
 
 export function statusText(theme: Theme, status: PlanStatus): string {
     return theme.fg(STATUS[status].color, STATUS[status].glyph);
@@ -76,9 +79,11 @@ export function planSummary(theme: Theme, plan: Plan): string {
     return `${statusText(theme, planStatus(plan))} ${theme.fg("accent", plan.id)} ${plan.title} ${theme.fg("muted", planCount(plan))}`;
 }
 
-/** A task row: glyph, id, title, and the blockers still open; a done blocker is no noise worth showing. */
+/** A task row: glyph, id, title, and the blockers still open; only a completed blocker is no noise worth showing, since a cancelled one still holds the task up. */
 export function taskRow(theme: Theme, plan: Plan, task: PlanTask, current = false): string {
-    const open = task.dependsOn.filter((id) => !plan.tasks.some((item) => item.id === id && item.status === "done"));
+    const open = task.dependsOn.filter(
+        (id) => !plan.tasks.some((item) => item.id === id && item.status === "completed"),
+    );
     const blocked = open.length ? ` ${theme.fg("muted", `· dependsOn ${open.join(" ")}`)}` : "";
     const title = current ? theme.bold(task.title) : task.title;
     return `${statusText(theme, task.status)} ${theme.fg("accent", task.id)} ${title}${blocked}`;
@@ -136,11 +141,20 @@ function resultView(
     };
 }
 
-/** Markdown as trimmed rows: the theme, the hard breaks and the padding trim in one place. */
-function markdownRows(text: string, width: number): string[] {
-    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
-        .render(Math.max(1, width))
-        .map((line) => line.trimEnd());
+/** Markdown as trimmed rows: the hard breaks and the padding trim happen once per theme, width and text. */
+export function markdownRows(theme: Theme, text: string, width: number): string[] {
+    let cache = MARKDOWN_CACHE.get(theme);
+    if (!cache) MARKDOWN_CACHE.set(theme, (cache = new Map()));
+    const columns = Math.max(1, width);
+    const key = `${columns} ${text}`;
+    let rows = cache.get(key);
+    if (!rows) {
+        rows = new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme()).render(columns).map((line) => line.trimEnd());
+        // shortcut: the oldest entries go all at once past 200 bodies, upgrade to an LRU if that shows up.
+        if (cache.size >= 200) cache.clear();
+        cache.set(key, rows);
+    }
+    return rows;
 }
 
 /** The present parts, a blank row between them: a call body never shows a gap for what the model omitted. */
@@ -160,7 +174,7 @@ function callLayout(toolName: string, identity: string, body: string, theme: The
         render: (width) => {
             // Wrapping turns one long line into many rows, so the cap counts rendered rows.
             const { shown, hidden } = capLines(
-                markdownRows(body, width),
+                markdownRows(theme, body, width),
                 context.expanded ? Infinity : COLLAPSED_LINES,
             );
             return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, context.keyHint), width)] : shown;
@@ -182,7 +196,7 @@ export function callRenderer(
 
 /** pi styles errors itself, but a custom renderer replaces that default, so keep its look. */
 function errorView(body: string, theme: Theme, isError: boolean): Component {
-    const mark = statusText(theme, isError ? "blocked" : "done");
+    const mark = statusText(theme, isError ? "blocked" : "completed");
     const text = theme.fg(isError ? "error" : "toolOutput", body || "(no output)");
     return new Text(`\n${mark} ${text}`, 0, 0);
 }
@@ -241,7 +255,7 @@ export function markdownView(
     const d = detailsOf(result, context);
     const text = d?.text;
     if (!text) return errorView(resultText(result), theme, context.isError);
-    return resultView((width) => ["", ...markdownRows(text, width)], theme, options.expanded, context.keyHint);
+    return resultView((width) => ["", ...markdownRows(theme, text, width)], theme, options.expanded, context.keyHint);
 }
 
 /** plan_list: a blank row, then the named plan's task rows, or one plan line each, then any unreadable file. */

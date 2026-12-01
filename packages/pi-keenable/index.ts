@@ -7,6 +7,8 @@ const DEFAULT_MAX_CHARS = 50_000;
 const TIMEOUT_MS = 60_000;
 const COLLAPSED_LINES = 10;
 const DATE_DESC = "Date (YYYY-MM-DD), ISO timestamp, or relative delta like 7d, 30min.";
+/** Rendered markdown by theme, then width and text: render() runs every frame and a page can be long. */
+const MARKDOWN_CACHE = new WeakMap<Theme, Map<string, string[]>>();
 
 async function keen(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<any> {
     const key = process.env.KEENABLE_API_KEY;
@@ -51,10 +53,19 @@ export function hardBreaks(text: string): string {
         .join("\n");
 }
 
-function markdownRows(text: string, width: number): string[] {
-    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
-        .render(Math.max(1, width))
-        .map((line) => line.trimEnd());
+export function markdownRows(theme: Theme, text: string, width: number): string[] {
+    let cache = MARKDOWN_CACHE.get(theme);
+    if (!cache) MARKDOWN_CACHE.set(theme, (cache = new Map()));
+    const columns = Math.max(1, width);
+    const key = `${columns} ${text}`;
+    let rows = cache.get(key);
+    if (!rows) {
+        rows = new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme()).render(columns).map((line) => line.trimEnd());
+        // shortcut: the oldest entries go all at once past 200 bodies, upgrade to an LRU if that shows up.
+        if (cache.size >= 200) cache.clear();
+        cache.set(key, rows);
+    }
+    return rows;
 }
 
 /** pi's built-in expand hint; callers place it on its own row, so it carries no leading newline. */
@@ -157,7 +168,7 @@ export default function (pi: ExtensionAPI) {
             const summary = theme.fg(results.length ? "success" : "muted", `${results.length} result(s)`);
             // Collapsed keeps one line per result; expanded renders the markdown the model sees, snippets included.
             if (options.expanded)
-                return resultView(theme, context, summary, (width) => markdownRows(text, width), true);
+                return resultView(theme, context, summary, (width) => markdownRows(theme, text, width), true);
             return resultView(theme, context, summary, (width) =>
                 results.map((x) =>
                     truncateToWidth(
@@ -229,7 +240,7 @@ export default function (pi: ExtensionAPI) {
             // The body skips the "# title" and URL header the model sees; the summary already carries them.
             const at = text.indexOf("\n\n");
             const body = (at < 0 ? text : text.slice(at + 2)).trim();
-            return resultView(theme, context, summary, (width) => markdownRows(body, width), options.expanded);
+            return resultView(theme, context, summary, (width) => markdownRows(theme, body, width), options.expanded);
         },
         async execute(_id, rawParams, signal) {
             const p = definedOptionals(rawParams, ["max_chars", "live", "prompt"]);

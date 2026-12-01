@@ -15,6 +15,8 @@ export type ImagesSettings = {
 
 const COLLAPSED_LINES = 10;
 const OMITTED_NOTE = "[Current model does not support images. The image will be omitted from this request.]";
+/** Rendered markdown by theme, then width and text: render() runs every frame and a prompt can be long. */
+const MARKDOWN_CACHE = new WeakMap<Theme, Map<string, string[]>>();
 
 const VISION_PROMPT = [
     "You are the eyes of a coding agent that cannot see this image.",
@@ -103,10 +105,19 @@ function moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints["keyHi
     return `${theme.fg("muted", `... (${hidden} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
 }
 
-function markdownRows(text: string, width: number): string[] {
-    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
-        .render(Math.max(1, width))
-        .map((line) => line.trimEnd());
+export function markdownRows(theme: Theme, text: string, width: number): string[] {
+    let cache = MARKDOWN_CACHE.get(theme);
+    if (!cache) MARKDOWN_CACHE.set(theme, (cache = new Map()));
+    const columns = Math.max(1, width);
+    const key = `${columns} ${text}`;
+    let rows = cache.get(key);
+    if (!rows) {
+        rows = new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme()).render(columns).map((line) => line.trimEnd());
+        // shortcut: the oldest entries go all at once past 200 bodies, upgrade to an LRU if that shows up.
+        if (cache.size >= 200) cache.clear();
+        cache.set(key, rows);
+    }
+    return rows;
 }
 
 function capLines<T>(lines: readonly T[], max: number): { shown: T[]; hidden: number } {
@@ -285,7 +296,7 @@ export default function (pi: ExtensionAPI) {
                 render: (width) => {
                     // Wrapping turns one long line into many rows, so the cap counts rendered rows.
                     const { shown, hidden } = capLines(
-                        markdownRows(prompt, width),
+                        markdownRows(theme, prompt, width),
                         context.expanded ? Infinity : COLLAPSED_LINES,
                     );
                     return hidden

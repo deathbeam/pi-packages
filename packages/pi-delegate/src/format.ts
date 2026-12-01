@@ -56,14 +56,14 @@ export type JobUsage = {
     contextTokens?: number;
 };
 
-const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-export const SPINNER_INTERVAL_MS = 100;
+/** Mirrors pi-plan's STATUS glyphs (packages/pi-plan/src/format.ts); edit both together. */
 const STATUS_ICONS = {
+    running: "◐",
     done: "✓",
     failed: "✗",
     cancelled: "✗",
     interrupted: "⏸",
-} as const satisfies Record<Exclude<JobStatus, "running">, string>;
+} as const satisfies Record<JobStatus, string>;
 export const STATUS_COLORS = {
     running: "warning",
     done: "success",
@@ -75,14 +75,11 @@ export const STATUS_COLORS = {
 const WIDGET_MAX_JOBS = 5;
 export const COLLAPSED_OUTPUT_LINES = 10;
 const MAX_OUTPUT_BYTES = 50 * 1024;
+/** Rendered markdown by theme, then width and text: render() runs every frame and a body can be long. */
+const MARKDOWN_CACHE = new WeakMap<Theme, Map<string, string[]>>();
 
-export function statusText(theme: Theme, status: JobStatus, now = Date.now()): string {
-    // Terminal statuses have static icons; running jobs use a clock-driven spinner frame.
-    const icon =
-        status === "running"
-            ? SPINNER_FRAMES[Math.floor(now / SPINNER_INTERVAL_MS) % SPINNER_FRAMES.length]!
-            : STATUS_ICONS[status];
-    return theme.fg(STATUS_COLORS[status], icon);
+export function statusText(theme: Theme, status: JobStatus): string {
+    return theme.fg(STATUS_COLORS[status], STATUS_ICONS[status]);
 }
 
 /** Derives the mark from a job: an isolation with no clone left, or a still-running one, is not pending. */
@@ -379,10 +376,19 @@ export function hardBreaks(text: string): string {
         .join("\n");
 }
 
-function markdownRows(text: string, width: number): string[] {
-    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
-        .render(Math.max(1, width))
-        .map((line) => line.trimEnd());
+export function markdownRows(theme: Theme, text: string, width: number): string[] {
+    let cache = MARKDOWN_CACHE.get(theme);
+    if (!cache) MARKDOWN_CACHE.set(theme, (cache = new Map()));
+    const columns = Math.max(1, width);
+    const key = `${columns} ${text}`;
+    let rows = cache.get(key);
+    if (!rows) {
+        rows = new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme()).render(columns).map((line) => line.trimEnd());
+        // shortcut: the oldest entries go all at once past 200 bodies, upgrade to an LRU if that shows up.
+        if (cache.size >= 200) cache.clear();
+        cache.set(key, rows);
+    }
+    return rows;
 }
 
 export function appendOutput(
@@ -395,7 +401,10 @@ export function appendOutput(
     container.addChild({
         render: (width) => {
             // Wrapping turns one long line into many rows, so the cap counts rendered rows.
-            const { shown, hidden } = capLines(markdownRows(body, width), expanded ? Infinity : COLLAPSED_OUTPUT_LINES);
+            const { shown, hidden } = capLines(
+                markdownRows(theme, body, width),
+                expanded ? Infinity : COLLAPSED_OUTPUT_LINES,
+            );
             return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, keyHint), width)] : shown;
         },
         invalidate() {},
@@ -421,7 +430,7 @@ export function toolLayout(
         render: (width) => {
             // Wrapping turns one long line into many, so the cap counts rendered rows, not source lines.
             const { shown, hidden } = capLines(
-                markdownRows(payload, width),
+                markdownRows(theme, payload, width),
                 expanded ? Infinity : COLLAPSED_OUTPUT_LINES,
             );
             return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, keyHint), width)] : shown;

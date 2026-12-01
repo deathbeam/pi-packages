@@ -41,7 +41,7 @@ Map each field by what it says; its position in the file does not decide.
     - `goal`: its verification, acceptance or test step, with the command when the source names it.
     - `detail`: the item's body, sub-bullets and interfaces, with a `Where:` line citing `path:line` for each path it mentions.
     - `dependsOn`: only the dependencies the source states, mapped to the new ids.
-- **Status.** A checked or completed item is `done`. An in-progress item, or the next open one the source marks as current, is `doing`. Everything else is `todo`. Take every status from the source.
+- **Status.** A checked or completed item is `completed`. An in-progress item, or the next open one the source marks as current, is `in_progress`. Everything else is `pending`. An item the source dropped is `cancelled`, with the reason in its notes. Take every status from the source.
 - **Task notes.** Execution notes and log lines go to the notes of the task they belong to.
 
 Fold a nested sub-step into its parent task's `detail` or notes. When a sub-step is independently verifiable, it becomes its own task with `dependsOn` on the parent.

@@ -8,10 +8,10 @@ import {
     hardBreaks,
     jobLine,
     limitOutput,
+    markdownRows,
     piDiff,
     reportText,
     resultPreview,
-    SPINNER_INTERVAL_MS,
     STATUS_COLORS,
     statusText,
     toolCallDetail,
@@ -31,15 +31,10 @@ describe("statusText", () => {
         assert.deepEqual(Object.keys(STATUS_COLORS).sort(), ["cancelled", "done", "failed", "interrupted", "running"]);
     });
 
-    // One vocabulary: every status renders through statusText; only running spins with the clock.
-    it("spins only the running status", () => {
-        assert.notEqual(statusText(bare, "running", 0), statusText(bare, "running", SPINNER_INTERVAL_MS));
-        for (const status of ["done", "failed", "cancelled", "interrupted"])
-            assert.equal(
-                statusText(bare, status as any, 0),
-                statusText(bare, status as any, SPINNER_INTERVAL_MS),
-                `${status} icon spins`,
-            );
+    // One vocabulary: every status renders through statusText, and only the running one is a progress mark.
+    it("marks only the running status with pi-plan's progress glyph", () => {
+        assert.equal(statusText(bare, "running"), "◐");
+        assert.notEqual(statusText(bare, "failed"), statusText(bare, "running"), "failed borrowed the progress mark");
     });
 });
 
@@ -326,5 +321,16 @@ describe("capDiff", () => {
         assert.doesNotMatch(cappedDiff.diff, /Output truncated/);
         assert.match(cappedDiff.note!, /Output truncated/);
         assert.doesNotMatch(piDiff(cappedDiff.diff), /Output truncated/);
+    });
+});
+
+describe("markdownRows", () => {
+    // render() runs every frame, so a body is lexed once per theme, width and text.
+    it("serves the second render of the same text from the cache", () => {
+        const { theme } = themeStub();
+        const text = "# Title\n\n1. one\n2. two\n\nA body line that wraps";
+        const rows = markdownRows(theme, text, 80);
+        assert.equal(markdownRows(theme, text, 80), rows, "the same rows were rendered again");
+        assert.notEqual(markdownRows(theme, text, 40), rows, "the width is not part of the key");
     });
 });
