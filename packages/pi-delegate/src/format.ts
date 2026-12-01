@@ -372,6 +372,26 @@ export function moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints
     return `${theme.fg("muted", `... (${hidden} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
 }
 
+/** Markdown joins single-newline lines into one paragraph, so each such break becomes a hard one. */
+export function hardBreaks(text: string): string {
+    const lines = text.split("\n");
+    let fenced = false;
+    return lines
+        .map((line, index) => {
+            const fence = /^\s*(```|~~~)/.test(line);
+            const block = fenced || fence || /^\s*([-*+]|\d+\.)\s/.test(line) || /^\s*#/.test(line);
+            if (fence) fenced = !fenced;
+            return block || !lines[index + 1] ? line : `${line}  `;
+        })
+        .join("\n");
+}
+
+function markdownRows(text: string, width: number): string[] {
+    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
+        .render(Math.max(1, width))
+        .map((line) => line.trimEnd());
+}
+
 export function appendOutput(
     container: Container,
     body: string,
@@ -380,7 +400,7 @@ export function appendOutput(
     keyHint: KeybindingHints["keyHint"],
 ): void {
     const { shown, hidden } = outputPreview(body, expanded ? Infinity : COLLAPSED_OUTPUT_LINES);
-    container.addChild(new Markdown(shown.join("\n"), 0, 0, getMarkdownTheme()));
+    container.addChild(new Markdown(hardBreaks(shown.join("\n")), 0, 0, getMarkdownTheme()));
     if (hidden > 0) container.addChild(new Text(moreLines(theme, hidden, keyHint), 0, 0));
 }
 
@@ -398,22 +418,17 @@ export function toolLayout(
             new TruncatedText(`${theme.fg("toolTitle", theme.bold(toolName))}${identity ? ` ${identity}` : ""}`),
         );
     if (!payload.trim()) return container;
-    const body = new Text(
-        payload
-            .split("\n")
-            .map((line) => theme.fg("toolOutput", line))
-            .join("\n"),
-        0,
-        0,
-    );
     if (toolName) container.addChild(new Spacer(1));
     container.addChild({
         render: (width) => {
             // Wrapping turns one long line into many, so the cap counts rendered rows, not source lines.
-            const { shown, hidden } = capLines(body.render(width), expanded ? Infinity : COLLAPSED_OUTPUT_LINES);
+            const { shown, hidden } = capLines(
+                markdownRows(payload, width),
+                expanded ? Infinity : COLLAPSED_OUTPUT_LINES,
+            );
             return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, keyHint), width)] : shown;
         },
-        invalidate: () => body.invalidate(),
+        invalidate() {},
     });
     return container;
 }

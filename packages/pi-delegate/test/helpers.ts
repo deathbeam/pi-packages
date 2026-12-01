@@ -11,6 +11,8 @@ import { History } from "../src/inspector.ts";
 // Hermetic: the pinned session dir reads PI_CODING_AGENT_DIR at module load, so set the temp dir first.
 export const agentDir = mkdtempSync(join(tmpdir(), "pi-delegate-test-agent-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
+// User agent dirs sit under HOME, so the host's agents must not leak into discovery.
+process.env.HOME = agentDir;
 
 export const sessionDir = join(agentDir, "sessions", "delegates");
 export const packageRoot = fileURLToPath(new URL("../", import.meta.url));

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext, KeybindingHints, Skill, Theme } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, renderDiff } from "@earendil-works/pi-coding-agent";
-import { Container, Spacer, Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { Box, Container, Spacer, Text, truncateToWidth } from "@earendil-works/pi-tui";
 import {
     appendOutput,
     capDiff,
@@ -564,6 +564,7 @@ export default function (pi: ExtensionAPI) {
     pi.registerMessageRenderer(RESULT_MESSAGE, (message, { expanded, keyHint }, theme) => {
         const report = message.details as DelegateReport | undefined;
         if (!report?.agent) return undefined;
+        // Pi already adds the blank line above a custom message; add none here.
         const container = new Container();
         container.addChild(
             new Text(resultHeader(theme, report, jobSummary(report), report.error ? "failed" : "done"), 0, 0),
@@ -573,7 +574,9 @@ export default function (pi: ExtensionAPI) {
             container.addChild(new Spacer(1));
             appendOutput(container, report.output, expanded, theme, keyHint);
         }
-        return container;
+        const box = new Box(1, 1, (text) => theme.bg("customMessageBg", text));
+        box.addChild(container);
+        return box;
     });
 
     registerInspector(pi, store, DELEGATE_SESSION_DIR);

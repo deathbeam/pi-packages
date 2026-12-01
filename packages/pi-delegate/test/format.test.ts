@@ -4,6 +4,7 @@ import { renderDiff } from "@earendil-works/pi-coding-agent";
 import {
     capDiff,
     jobLine,
+    hardBreaks,
     limitOutput,
     outputPreview,
     piDiff,
@@ -38,6 +39,14 @@ describe("statusText", () => {
                 statusText(bare, status as any, SPINNER_INTERVAL_MS),
                 `${status} icon spins`,
             );
+    });
+});
+
+describe("hardBreaks", () => {
+    it("turns a lone newline into a hard break, but not inside a fence", () => {
+        assert.equal(hardBreaks("a\nb"), "a  \nb");
+        assert.equal(hardBreaks("a\n- item\nb"), "a  \n- item\nb");
+        assert.equal(hardBreaks("```\na\nb\n```"), "```\na\nb\n```");
     });
 });
 

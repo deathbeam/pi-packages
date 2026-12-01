@@ -329,9 +329,10 @@ describe("tool renderers", () => {
                     keyHint,
                 })
                 .render(80);
+            // Markdown draws an indented line as a code block, which keeps its spacing.
             assert.ok(
-                preserved.some((row: string) => stripVTControlCharacters(row).startsWith(indented)),
-                `${name} trimmed payload indentation`,
+                preserved.some((row: string) => stripVTControlCharacters(row) === "  keep indentation"),
+                `${name} lost the payload's code block`,
             );
             const blank = tool
                 .renderCall({ ...args, description: "", task: " \n ", message: " \n " }, theme, {
