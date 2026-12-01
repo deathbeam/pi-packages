@@ -147,6 +147,18 @@ describe("usage dashboard render", () => {
         for (const width of widths) assertFits(view, width);
     });
 
+    it("fills the terminal height on every view", async () => {
+        for (const rows of [12, 24, 40]) {
+            const view = mount(sessionDir, rows, KEYS);
+            await loaded(view);
+            for (let tab = 0; tab < 5; tab++) {
+                const lines = view.render(100);
+                assert.equal(lines.length, rows, `rows ${rows}: ${activeTab(lines)} takes ${lines.length} lines`);
+                view.handleInput("\t");
+            }
+        }
+    });
+
     it("opens on the summary view and renders every section", async () => {
         const tall = mount(sessionDir, 80);
         await loaded(tall);

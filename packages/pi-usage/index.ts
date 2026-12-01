@@ -140,6 +140,12 @@ function flatten(rows: GroupRow[], mode: GroupMode, theme: Theme): BodyRow[] {
     return body;
 }
 
+/** Overlays size to their content, so pad out the body to keep the fixed tail on the last rows. */
+function bottom(lines: string[], rows: number, tail: string[]): string[] {
+    lines.push(...Array<string>(Math.max(0, rows - lines.length - tail.length)).fill(""), ...tail);
+    return lines;
+}
+
 export default function (pi: ExtensionAPI) {
     pi.registerCommand("usage", {
         description: "Show token usage and cost: summary, day, provider, model and project views",
@@ -298,8 +304,7 @@ export default function (pi: ExtensionAPI) {
                                     width,
                                 ),
                             );
-                            // Overlays size to their content, so pad to keep the footer on the last row.
-                            lines.push(...Array(Math.max(0, rows - lines.length - 2)).fill(""), rule, footer(width));
+                            bottom(lines, rows, [rule, footer(width)]);
                             return lines.slice(0, rows);
                         }
                         const view = getView(VIEWS[group]!, filters());
@@ -312,12 +317,8 @@ export default function (pi: ExtensionAPI) {
                             cursor = Math.max(0, Math.min(cursor, Math.max(0, rowCount - viewHeight)));
                             top = cursor;
                             const shown = content.slice(top, top + viewHeight);
-                            lines.push(
-                                ...shown,
-                                ...Array(Math.max(0, rows - lines.length - shown.length - 2)).fill(""),
-                                rule,
-                                footer(width, view.mode),
-                            );
+                            lines.push(...shown);
+                            bottom(lines, rows, [rule, footer(width, view.mode)]);
                             return clip(lines, width, rows);
                         }
                         const { mode, summary } = view;
@@ -381,11 +382,11 @@ export default function (pi: ExtensionAPI) {
                             lines.push(line);
                         }
                         const total = { key: "", name: "Total", stats: summary.stats, requests: summary.requests };
-                        lines.push(
+                        bottom(lines, rows, [
                             theme.bold(tableLine(nameWidth, columns, total, summary.stats.cost, theme)),
                             rule,
                             footer(width, mode),
-                        );
+                        ]);
                         return clip(lines, width, rows);
                     },
                     invalidate() {},
