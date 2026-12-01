@@ -9,7 +9,15 @@ import {
     type Component,
     wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { planCount, planStatus, type Plan, type PlanList, type PlanStatus, type PlanTask } from "./store.ts";
+import {
+    planCount,
+    planStatus,
+    renameStatuses,
+    type Plan,
+    type PlanList,
+    type PlanStatus,
+    type PlanTask,
+} from "./store.ts";
 
 /** What a plan tool result carries for its renderer. */
 export type PlanDetails = {
@@ -207,7 +215,11 @@ function resultText(result: ToolResult): string {
 
 /** A failed call carries no details to render; the views fall back to the model's text. */
 function detailsOf(result: ToolResult, context: ViewContext): PlanDetails | undefined {
-    return context.isError ? undefined : (result.details as PlanDetails | undefined);
+    if (context.isError) return undefined;
+    const details = result.details as PlanDetails | undefined;
+    renameStatuses(details?.plan);
+    for (const plan of details?.list?.plans ?? []) renameStatuses(plan);
+    return details;
 }
 
 /** What changed: the task row, the note this call appended, and where the plan now stands. */

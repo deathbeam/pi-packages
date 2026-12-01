@@ -44,6 +44,19 @@ describe("plan_task", () => {
             "○ foo ship the widget 0/2",
         ]);
     });
+
+    it("renders a result saved in session history before the status rename", async () => {
+        const setup_ = setup(project());
+        await call(setup_, "plan", plan);
+        const result: any = await call(setup_, "plan_task", { plan: "foo", ...task() });
+        result.details.plan.tasks[0].status = "done";
+
+        assert.deepEqual(view(setup_, "plan_task", result), [
+            "",
+            "✓ t1 render the widget",
+            "✓ foo ship the widget 1/1",
+        ]);
+    });
 });
 
 describe("plan_update", () => {
