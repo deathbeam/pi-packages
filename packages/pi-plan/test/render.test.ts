@@ -45,7 +45,7 @@ describe("plan_task", () => {
         ]);
     });
 
-    it("renders a result saved in session history before the status rename", async () => {
+    it("shows an unknown status as its raw value", async () => {
         const setup_ = setup(project());
         await call(setup_, "plan", plan);
         const result: any = await call(setup_, "plan_task", { plan: "foo", ...task() });
@@ -53,8 +53,8 @@ describe("plan_task", () => {
 
         assert.deepEqual(view(setup_, "plan_task", result), [
             "",
-            "✓ t1 render the widget",
-            "✓ foo ship the widget 1/1",
+            "done t1 render the widget",
+            "○ foo ship the widget 0/1",
         ]);
     });
 });

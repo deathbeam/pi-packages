@@ -9,15 +9,7 @@ import {
     type Component,
     wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import {
-    planCount,
-    planStatus,
-    renameStatuses,
-    type Plan,
-    type PlanList,
-    type PlanStatus,
-    type PlanTask,
-} from "./store.ts";
+import { planCount, planStatus, type Plan, type PlanList, type PlanStatus, type PlanTask } from "./store.ts";
 
 /** What a plan tool result carries for its renderer. */
 export type PlanDetails = {
@@ -56,8 +48,10 @@ const COLLAPSED_LINES = 10;
 /** Rendered markdown by theme, then width and text: render() runs every frame and a body can be long. */
 const MARKDOWN_CACHE = new WeakMap<Theme, Map<string, string[]>>();
 
+/** An unknown status (an old session's result, a hand-edited file) shows as its raw value rather than crashing pi. */
 export function statusText(theme: Theme, status: PlanStatus): string {
-    return theme.fg(STATUS[status].color, STATUS[status].glyph);
+    const style = STATUS[status];
+    return style ? theme.fg(style.color, style.glyph) : theme.fg("muted", String(status));
 }
 
 /** A model's arg as text: trimmed, and "" for the literal "null" a strict model sends for an omitted optional. */
@@ -215,11 +209,7 @@ function resultText(result: ToolResult): string {
 
 /** A failed call carries no details to render; the views fall back to the model's text. */
 function detailsOf(result: ToolResult, context: ViewContext): PlanDetails | undefined {
-    if (context.isError) return undefined;
-    const details = result.details as PlanDetails | undefined;
-    renameStatuses(details?.plan);
-    for (const plan of details?.list?.plans ?? []) renameStatuses(plan);
-    return details;
+    return context.isError ? undefined : (result.details as PlanDetails | undefined);
 }
 
 /** What changed: the task row, the note this call appended, and where the plan now stands. */

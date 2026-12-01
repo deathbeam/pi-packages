@@ -354,47 +354,6 @@ describe("plan_list", () => {
     });
 });
 
-describe("legacy plans", () => {
-    it("maps the old statuses on read and writes the new ones back", async () => {
-        const setup_ = setup(project());
-        const dir = join(setup_.ctx.cwd, ".pi", "plans");
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(
-            join(dir, "old.json"),
-            JSON.stringify({
-                id: "old",
-                title: "old plan",
-                goal: "g",
-                detail: "d",
-                notes: [],
-                tasks: ["todo", "doing", "done", "blocked"].map((status, index) => ({
-                    id: `t${index + 1}`,
-                    title: `task ${index + 1}`,
-                    goal: "y",
-                    detail: "z",
-                    dependsOn: [],
-                    status,
-                    notes: [],
-                })),
-            }),
-        );
-
-        const listed = await call(setup_, "plan_list", { plan: "old" });
-        assert.equal(
-            text(listed),
-            ["t1 [pending] task 1", "t2 [in_progress] task 2", "t3 [completed] task 3", "t4 [blocked] task 4"].join(
-                "\n",
-            ),
-        );
-
-        await call(setup_, "plan_update", { plan: "old", task: "t2", note: "carried over" });
-        assert.deepEqual(
-            stored(setup_, "old").tasks.map((item) => item.status),
-            ["pending", "in_progress", "completed", "blocked"],
-        );
-    });
-});
-
 describe("/plan", () => {
     it("lists the plans as text outside the TUI", async () => {
         const setup_ = setup(project());

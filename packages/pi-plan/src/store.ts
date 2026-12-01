@@ -40,9 +40,6 @@ export type PlanList = {
 /** One status vocabulary for the tool results and the /plan overlay. */
 export const STATUSES = ["pending", "in_progress", "completed", "cancelled", "blocked"] as const;
 
-/** Plans written before the rename keep the old words; they map on read, so every write stores a current one. */
-const RENAMED: Record<string, PlanStatus> = { todo: "pending", doing: "in_progress", done: "completed" };
-
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PLANS_IGNORE = ".pi/plans/";
 
@@ -97,18 +94,8 @@ function isPlan(value: unknown): value is Plan {
     );
 }
 
-/** Rewrites pre-rename statuses in place; session history keeps old tool results, so renderers need this too. */
-export function renameStatuses(plan: Plan | undefined): void {
-    for (const task of Array.isArray(plan?.tasks) ? plan.tasks : []) {
-        const status = RENAMED[task?.status];
-        if (status) task.status = status;
-    }
-}
-
-/** A file without the current shape is no plan: old files stay unreadable instead of crashing a renderer. */
 function readPlanFile(file: string): Plan | undefined {
-    const value = JSON.parse(readFileSync(file, "utf8")) as Plan;
-    renameStatuses(value);
+    const value: unknown = JSON.parse(readFileSync(file, "utf8"));
     return isPlan(value) ? value : undefined;
 }
 
