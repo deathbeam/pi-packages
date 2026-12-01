@@ -41,11 +41,20 @@ function withoutNulls<T extends Record<string, unknown>>(params: T, optionals: r
     return copy as T;
 }
 
-function taskList(value: unknown, field: string): string[] {
-    if (value === undefined) return [];
+/** A list arg's ids, or undefined when absent: pi also sends an omitted array as ["null"]. */
+function taskList(value: unknown, field: string): string[] | undefined {
+    if (value === undefined) return undefined;
     if (!Array.isArray(value)) throw new Error(`${field} must be an array.`);
-    // pi coerces a bare "null" for an array param into ["null"] before execute runs.
-    return value.length === 1 && value[0] === "null" ? [] : (value as string[]);
+    return value.length === 1 && value[0] === "null" ? undefined : (value as string[]);
+}
+
+/** Whether following dependsOn from id leads back to target; the seen set stops a hand-edited cycle from hanging it. */
+function leadsBack(plan: Plan, id: string, target: string, seen = new Set<string>()): boolean {
+    if (id === target) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    const task = plan.tasks.find((item) => item.id === id);
+    return task?.dependsOn.some((next) => leadsBack(plan, next, target, seen)) ?? false;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -53,9 +62,9 @@ export default function (pi: ExtensionAPI) {
         name: "plan",
         label: "Plan",
         description:
-            "Create a plan for multi-step work at .pi/plans/<id>.json: the goal and the detail a cold reader needs. Add tasks with plan_task.",
+            "Write a plan for multi-step work to .pi/plans/<id>.json with the goal and the detail a cold reader needs, then add tasks with plan_task.",
         promptSnippet:
-            "Create a plan for multi-step work in this project: its goal and detail, then plan_task for each verifiable step",
+            "Create a plan for multi-step work. Write its goal and detail, then one plan_task per verifiable step.",
         promptGuidelines: [
             "When another agent works a task, run `plan_get` with the plan and task and open its brief with that output, unchanged; update the plan here from the agent's result, since a second writer would overwrite plan state.",
             "`plan_update` a task to `in_progress` when work starts, to `completed` only after its goal's check passed and with the result in the note (for example `npm test -- packages/x: 42 passed`), to `blocked` with what remains while its outcome is unproven, and to `cancelled` with the reason when the task is dropped (the user decided against it, or another task superseded it).",
@@ -65,7 +74,7 @@ export default function (pi: ExtensionAPI) {
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id in kebab-case, for example my-plan." }),
             title: Type.String({
-                description: "A three to eight word summary of the outcome, shown in plan_list and the inspector.",
+                description: "Three to eight words naming the outcome, shown in plan_list and the inspector.",
             }),
             goal: Type.String({ description: "The observable outcome and the check that proves it." }),
             detail: Type.String({
@@ -78,7 +87,7 @@ export default function (pi: ExtensionAPI) {
         async execute(_toolCallId, rawParams, _signal, _onUpdate, ctx) {
             const { plan: id, title, goal, detail } = rawParams;
             if (!argText(id) || !argText(title) || !argText(goal) || !argText(detail))
-                throw new Error("plan needs plan, title, goal and detail.");
+                throw new Error("plan needs plan, title, goal and detail, each non-empty.");
             const root = repoRoot(ctx.cwd);
             if (readPlan(root, id)) throw new Error(`Plan ${id} already exists; use plan_update or plan_get.`);
             const plan: Plan = { id, title, goal, detail, notes: [], tasks: [] };
@@ -100,20 +109,20 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "plan_task",
         label: "Plan task",
-        description:
-            "Append a task to a plan; ids follow insertion order (t1, t2, ...), and dependsOn names tasks already added.",
+        description: "Append a task to a plan. Ids follow insertion order, and dependsOn names tasks already added.",
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id." }),
             title: Type.String({
-                description:
-                    "The deliverable or behaviour in one line; plan_get and the inspector show it beside the id.",
+                description: "One line naming the deliverable or behaviour; plan_get shows it beside the id.",
             }),
             goal: Type.String({ description: "Observable result, with the command to run and its expected output." }),
             detail: Type.String({
                 description: "Approach, interfaces to match, pitfalls, and a Where: line citing path:line.",
             }),
             dependsOn: Type.Optional(
-                Type.Array(Type.String(), { description: "Task ids this task waits on, such as t1." }),
+                Type.Array(Type.String(), {
+                    description: "Ids of tasks already in the plan that this task waits on, such as t1.",
+                }),
             ),
             status: Type.Optional(StringEnum(STATUSES, { description: "Defaults to pending." })),
             notes: Type.Optional(
@@ -126,13 +135,12 @@ export default function (pi: ExtensionAPI) {
             const params = withoutNulls(rawParams, ["dependsOn", "status", "notes"]);
             const { root, respond, requirePlan } = scoped(ctx, params.plan);
             const plan = requirePlan();
-            // Append-only: a dependsOn id can only name a task already in the plan, so no order check is needed.
             const id = `t${plan.tasks.length + 1}`;
             if (!argText(params.title) || !argText(params.goal))
                 throw new Error(`${id} needs a title, a goal and the check that proves it.`);
             if (!argText(params.detail))
-                throw new Error(`${id} needs a detail: the approach, the interfaces and a Where: path:line.`);
-            const dependsOn = taskList(params.dependsOn, `${id} dependsOn`);
+                throw new Error(`${id} needs a detail with the approach, interfaces to match, and a Where: path:line.`);
+            const dependsOn = taskList(params.dependsOn, `${id} dependsOn`) ?? [];
             for (const other of dependsOn)
                 if (!plan.tasks.some((item) => item.id === other))
                     throw new Error(`${id} dependsOn ${other}, a task this plan lacks.`);
@@ -143,7 +151,7 @@ export default function (pi: ExtensionAPI) {
                 detail: params.detail,
                 dependsOn,
                 status: (params.status ?? "pending") as PlanStatus,
-                notes: taskList(params.notes, `${id} notes`),
+                notes: taskList(params.notes, `${id} notes`) ?? [],
             };
             plan.tasks.push(task);
             writePlan(root, plan);
@@ -172,11 +180,11 @@ export default function (pi: ExtensionAPI) {
         name: "plan_update",
         label: "Update plan",
         description:
-            "Change one task's status or notes, or add a note to the plan; set no task for a cross-task ruling.",
+            "Edit the plan or one of its tasks. title, goal and detail replace that field on the task named, or on the plan when no task is named; status and dependsOn need a task, and note is appended.",
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id." }),
             task: Type.Optional(
-                Type.String({ description: "Task id to change; omit to add a note to the plan instead." }),
+                Type.String({ description: "Task id to change; omit to change the plan's own title, goal or detail." }),
             ),
             status: Type.Optional(
                 StringEnum(STATUSES, {
@@ -188,29 +196,63 @@ export default function (pi: ExtensionAPI) {
                     description: "The note to append.",
                 }),
             ),
+            title: Type.Optional(Type.String({ description: "The new title, replacing the old one." })),
+            goal: Type.Optional(Type.String({ description: "The new goal and the check that proves it." })),
+            detail: Type.Optional(Type.String({ description: "The new detail markdown, replacing the old one." })),
+            dependsOn: Type.Optional(
+                Type.Array(Type.String(), {
+                    description:
+                        "The task's new blockers, replacing the old ones; every id must exist and form no cycle.",
+                }),
+            ),
         }),
         executionMode: "sequential",
 
         async execute(_toolCallId, rawParams, _signal, _onUpdate, ctx) {
-            const params = withoutNulls(rawParams, ["task", "status", "note"]);
+            const params = withoutNulls(rawParams, ["task", "status", "note", "title", "goal", "detail", "dependsOn"]);
             const { root, respond, requirePlan } = scoped(ctx, params.plan);
             const plan = requirePlan();
+            const title = argText(params.title);
+            const goal = argText(params.goal);
+            const detail = argText(params.detail);
+            const dependsOn = taskList(params.dependsOn, "dependsOn");
+            // The model already holds the plan; echo only what changed and where it now stands.
             if (!params.task) {
-                if (!params.note) throw new Error("plan_update needs task, or a note for the plan.");
-                plan.notes.push(params.note);
+                if (params.status || dependsOn)
+                    throw new Error("plan_update needs a task to change its status or dependsOn.");
+                if (!params.note && !title && !goal && !detail)
+                    throw new Error("plan_update needs a task, or a note, title, goal or detail for the plan.");
+                if (title) plan.title = title;
+                if (goal) plan.goal = goal;
+                if (detail) plan.detail = detail;
+                if (params.note) plan.notes.push(params.note);
                 writePlan(root, plan);
-                const progress = `${plan.id} ${planCount(plan)}`;
-                return respond(`note: ${params.note}\n${progress}`, { plan, note: params.note });
+                const head = params.note ? `note: ${params.note}\n` : "";
+                return respond(`${head}${plan.id} ${plan.title} ${planCount(plan)}`, {
+                    plan,
+                    ...(params.note ? { note: params.note } : {}),
+                });
             }
-            if (!params.status && !params.note) throw new Error("plan_update needs status or note.");
+            if (!params.status && !params.note && !title && !goal && !detail && !dependsOn)
+                throw new Error("plan_update needs status, note, title, goal, detail or dependsOn.");
             const task = plan.tasks.find((item) => item.id === params.task);
-            if (!task) throw new Error(`Plan ${plan.id} has no task ${params.task}.`);
+            if (!task) throw new Error(`Plan ${plan.id} has no task ${params.task}; plan_get lists the task ids.`);
+            if (dependsOn) {
+                for (const id of dependsOn) {
+                    if (!plan.tasks.some((item) => item.id === id))
+                        throw new Error(`${task.id} dependsOn ${id}, a task this plan lacks.`);
+                    if (leadsBack(plan, id, task.id))
+                        throw new Error(`${task.id} cannot depend on ${id}, which leads back to it.`);
+                }
+                task.dependsOn = dependsOn;
+            }
+            if (title) task.title = title;
+            if (goal) task.goal = goal;
+            if (detail) task.detail = detail;
             if (params.status) task.status = params.status as PlanStatus;
             if (params.note) task.notes.push(params.note);
             writePlan(root, plan);
-            // The model already holds the plan; echo only what changed and where it now stands.
-            const progress = `${plan.id} ${planCount(plan)}`;
-            return respond(`${taskLine(task)}\n${progress}`, {
+            return respond(`${taskLine(task)}\n${plan.id} ${planCount(plan)}`, {
                 plan,
                 id: task.id,
                 ...(params.note ? { note: params.note } : {}),
@@ -220,10 +262,16 @@ export default function (pi: ExtensionAPI) {
         renderCall: callRenderer(
             "plan_update",
             (args, theme) =>
-                [planTarget(args, theme), taskTarget(args, theme), statusArg(theme, args?.status)]
+                [planTarget(args, theme), taskTarget(args, theme), argText(args?.title), statusArg(theme, args?.status)]
                     .filter(Boolean)
                     .join(" "),
-            (args) => argText(args?.note),
+            (args) =>
+                blocks([
+                    argText(args?.goal),
+                    argText(args?.detail),
+                    Array.isArray(args?.dependsOn) ? `dependsOn ${argText(args.dependsOn.join(" "))}` : "",
+                    argText(args?.note),
+                ]).join("\n"),
         ),
 
         renderResult: changeView,
@@ -233,11 +281,11 @@ export default function (pi: ExtensionAPI) {
         name: "plan_get",
         label: "Get plan",
         description:
-            "Read a plan: without task its header and one row per task, with task its header and that task's goal, detail and notes.",
+            "Read a plan. Without task, the header and one row per task. With task, the same header plus that task's goal, detail and notes.",
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id." }),
             task: Type.Optional(
-                Type.String({ description: "Task id to read alone, with the plan's goal and detail." }),
+                Type.String({ description: "Task id to read alone, with the plan's header, goal and detail." }),
             ),
         }),
         executionMode: "sequential",
@@ -262,7 +310,7 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "plan_list",
         label: "List plans",
-        description: "List every plan, newest first; with plan, that plan's tasks with their ids and statuses.",
+        description: "List every plan, newest first; with plan, that plan's tasks with ids and statuses.",
         parameters: Type.Object({
             plan: Type.Optional(Type.String({ description: "Plan id." })),
         }),

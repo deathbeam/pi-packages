@@ -1,13 +1,20 @@
 # [@deathbeam/pi-plan](https://www.npmjs.com/package/@deathbeam/pi-plan)
 
-Structured plans: five `plan*` tools (`plan`, `plan_task`, `plan_update`, `plan_get`, `plan_list`) and a full-screen `/plan` picker over every plan in the project.
-The bundled `prepare-plan` skill writes a plan, and `import-plan` migrates existing plan documents (`.plans/*.md`, Cursor, Kiro, Taskmaster).
+Structured plans for multi-step work. A plan has a title, goal and detail, and holds tasks that each name one verifiable step.
+
+- `plan` creates a plan.
+- `plan_task` adds a task. A task can depend on tasks added before it.
+- `plan_update` sets a task's status or appends a note. It also replaces a task's title, goal, detail or `dependsOn`, or the plan's own title, goal and detail. Notes only append.
+- `plan_get` reads a plan, or one task with the plan's header.
+- `plan_list` lists every plan in the project.
+
+The `/plan` command opens a full-screen inspector over every plan. The bundled `prepare-plan` skill writes a plan. The `import-plan` skill migrates existing plan documents from `.plans/*.md`, Cursor, Kiro and Taskmaster.
 
 ![/plan inspector](media/screenshot.png)
 
-Plans live in `.pi/plans/<id>.json` at the repository root. Add `.pi/plans/` to `.gitignore` if the first `plan` call cannot write it to `.git/info/exclude`.
+Plans live in `.pi/plans/<id>.json` at the repository root. The first `plan` call adds `.pi/plans/` to `.git/info/exclude`; add it to `.gitignore` when that write fails.
 
-A task is `pending`, `in_progress`, `completed`, `cancelled` (dropped, with the reason in its notes) or `blocked` (started but stuck, or its outcome unproven). `completed` and `cancelled` both count as closed in the progress count, and a task waiting on a `cancelled` dependency stays blocked until the plan cancels or rewrites it.
+A task is `pending`, `in_progress`, `completed`, `cancelled` or `blocked`. A cancelled task records the reason in its notes. A blocked task started but is stuck, or its outcome is unproven. The progress count treats `completed` and `cancelled` as closed. A task waits until every task in its `dependsOn` is `completed`, so a cancelled dependency holds it up until `plan_update` replaces that list.
 
 ## Installation
 

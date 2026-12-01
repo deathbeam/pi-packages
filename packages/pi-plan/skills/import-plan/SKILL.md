@@ -48,4 +48,4 @@ Fold a nested sub-step into its parent task's `detail` or notes. When a sub-step
 
 When an item has no verification step, set its `goal` to `unverified: <what to check>`.
 
-Translate stated dependencies after you order the tasks. Titles, goals, details and `dependsOn` are fixed once added, so check them before the `plan_task` calls.
+Translate stated dependencies after you order the tasks. Check each task's title, goal, detail and `dependsOn` before the `plan_task` calls. `plan_update` can replace them later, but every fix costs a call.

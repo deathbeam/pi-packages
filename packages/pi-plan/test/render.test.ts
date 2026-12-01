@@ -334,6 +334,31 @@ describe("call headers", () => {
         assert.deepEqual(header(setup_, "plan_update", args, true), lines);
     });
 
+    it("plan_update: an edited task's new fields under the header", () => {
+        const setup_ = setup(project());
+        const args = {
+            plan: "foo",
+            task: "t2",
+            title: "wire the seam",
+            goal: "npm test -- seam: 1 passed",
+            detail: "src/seam.ts",
+            dependsOn: ["t1"],
+            status: "in_progress",
+        };
+        const lines = [
+            "plan_update foo t2 wire the seam in_progress",
+            "",
+            "npm test -- seam: 1 passed",
+            "",
+            "src/seam.ts",
+            "",
+            "dependsOn t1",
+        ];
+
+        assert.deepEqual(header(setup_, "plan_update", args), lines);
+        assert.deepEqual(header(setup_, "plan_update", args, true), lines);
+    });
+
     it("caps the body at ten rows and matches pi's expand hint", () => {
         const setup_ = setup(project());
         const note = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`).join("\n");

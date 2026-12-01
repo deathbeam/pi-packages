@@ -197,12 +197,120 @@ describe("plan_update", () => {
         assert.deepEqual(stored(setup_, "foo").tasks[0]!.notes, []);
     });
 
-    it("rejects a missing status or note, a missing task, or a missing plan", async () => {
+    it("replaces a task's title, goal and detail", async () => {
+        const setup_ = setup(project());
+        await create(setup_);
+        const result = await call(setup_, "plan_update", {
+            plan: "foo",
+            task: "t2",
+            title: "wire the seam",
+            goal: "npm test -- seam: 1 passed",
+            detail: "src/seam.ts\nWhere: src/seam.ts:12",
+        });
+
+        assert.match(text(result), /^t2 \[pending\] wire the seam — dependsOn t1$/m);
+        const edited = stored(setup_, "foo");
+        assert.deepEqual(edited.tasks[1], {
+            id: "t2",
+            title: "wire the seam",
+            goal: "npm test -- seam: 1 passed",
+            detail: "src/seam.ts\nWhere: src/seam.ts:12",
+            dependsOn: ["t1"],
+            status: "pending",
+            notes: [],
+        });
+        assert.equal(edited.tasks[0]!.title, "render the widget");
+    });
+
+    it("replaces the plan's own fields when the call names no task", async () => {
+        const setup_ = setup(project());
+        await create(setup_);
+        const result = await call(setup_, "plan_update", {
+            plan: "foo",
+            title: "ship the seam",
+            goal: "the seam ships",
+            detail: "src/seam.ts",
+        });
+
+        assert.match(text(result), /^foo ship the seam 0\/2$/m);
+        const edited = stored(setup_, "foo");
+        assert.equal(edited.title, "ship the seam");
+        assert.equal(edited.goal, "the seam ships");
+        assert.equal(edited.detail, "src/seam.ts");
+        assert.deepEqual(edited.notes, []);
+        assert.deepEqual(
+            edited.tasks.map((item) => item.title),
+            ["render the widget", "wire the tool"],
+        );
+    });
+
+    it("replaces dependsOn, unblocking a task a cancelled dependency held", async () => {
+        const setup_ = setup(project());
+        await create(setup_);
+        await call(setup_, "plan_update", { plan: "foo", task: "t1", status: "cancelled", note: "dropped" });
+        assert.equal(nextTask(stored(setup_, "foo")), undefined);
+
+        const result = await call(setup_, "plan_update", { plan: "foo", task: "t2", dependsOn: [] });
+
+        assert.match(text(result), /^t2 \[pending\] wire the tool$/m);
+        assert.deepEqual(stored(setup_, "foo").tasks[1]!.dependsOn, []);
+        assert.equal(nextTask(stored(setup_, "foo"))?.id, "t2");
+    });
+
+    it("rejects a dependsOn that is unknown, its own task or a cycle", async () => {
+        const setup_ = setup(project());
+        await create(setup_, [task(), wire, task({ title: "check the seam", dependsOn: ["t2"] })]);
+
+        await assert.rejects(call(setup_, "plan_update", { plan: "foo", task: "t3", dependsOn: ["t9"] }), /lacks/);
+        await assert.rejects(call(setup_, "plan_update", { plan: "foo", task: "t3", dependsOn: ["t3"] }), /leads back/);
+        await assert.rejects(call(setup_, "plan_update", { plan: "foo", task: "t1", dependsOn: ["t3"] }), /leads back/);
+        assert.deepEqual(
+            stored(setup_, "foo").tasks.map((item) => item.dependsOn),
+            [[], ["t1"], ["t2"]],
+        );
+    });
+
+    it("rejects status or dependsOn for the plan itself", async () => {
         const setup_ = setup(project());
         await create(setup_);
 
-        await assert.rejects(call(setup_, "plan_update", { plan: "foo", task: "t1" }), /needs status or note/);
-        await assert.rejects(call(setup_, "plan_update", { plan: "foo" }), /needs task, or a note/);
+        await assert.rejects(
+            call(setup_, "plan_update", { plan: "foo", dependsOn: ["t1"] }),
+            /needs a task to change its status or dependsOn/,
+        );
+        await assert.rejects(
+            call(setup_, "plan_update", { plan: "foo", status: "completed", note: "done" }),
+            /needs a task to change its status or dependsOn/,
+        );
+    });
+
+    it('ignores the literal "null" a strict model sends for an omitted field', async () => {
+        const setup_ = setup(project());
+        await create(setup_);
+        const result = await call(setup_, "plan_update", {
+            plan: "foo",
+            task: "t1",
+            status: "completed",
+            title: "null",
+            goal: "null",
+            detail: "null",
+            dependsOn: ["null"],
+        });
+
+        assert.match(text(result), /^t1 \[completed\] render the widget$/m);
+        const task = stored(setup_, "foo").tasks[0]!;
+        assert.equal(task.title, "render the widget");
+        assert.equal(task.goal, "npm test -- widget: 1 passed");
+        assert.equal(task.detail, "src/widget.ts");
+        assert.deepEqual(task.dependsOn, []);
+    });
+
+    it("rejects a call that changes no field, a missing task, or a missing plan", async () => {
+        const setup_ = setup(project());
+        await create(setup_);
+
+        await assert.rejects(call(setup_, "plan_update", { plan: "foo", task: "t1" }), /needs status, note/);
+        await assert.rejects(call(setup_, "plan_update", { plan: "foo" }), /needs a task, or a note/);
         await assert.rejects(
             call(setup_, "plan_update", { plan: "foo", task: "t9", status: "completed" }),
             /no task t9/,
