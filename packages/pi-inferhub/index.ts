@@ -190,10 +190,9 @@ async function fetchCatalog(apiKey: string, signal: AbortSignal): Promise<Provid
     return [...buildModels(payload.data), ...buildComboModels(payload.data, combos)];
 }
 
-export default async function (pi: ExtensionAPI) {
-    const envKey = process.env.INFERHUB_API_KEY;
-    let registry: ProviderModelConfig[] =
-        envKey && !process.env.PI_OFFLINE ? await fetchCatalog(envKey, AbortSignal.timeout(5000)).catch(() => []) : [];
+// pi refreshes the catalog itself right after startup, through refreshModels below.
+export default function (pi: ExtensionAPI) {
+    let registry: ProviderModelConfig[] = [];
 
     pi.registerProvider("inferhub", {
         name: "InferHub",

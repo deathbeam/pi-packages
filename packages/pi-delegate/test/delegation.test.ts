@@ -7,7 +7,6 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterAll, beforeAll, describe, it, vi } from "vitest";
 import { elapsedMs } from "../src/format.ts";
 import {
-    agentDir,
     baseCtx,
     cleanup,
     fakePi,
@@ -15,6 +14,7 @@ import {
     overlayHarness,
     registerExtension,
     sessionDir,
+    setSettings,
     spawnedChildren,
     tempGitRepo,
     themeStub,
@@ -201,7 +201,7 @@ describe("launch", () => {
             join(agentsDir, "probe.md"),
             "---\nname: probe\ndescription: probe agent\ntools: read, delegate, delegate_steer\n---\nYou probe.\n",
         );
-        writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ delegate: { agentDirs: [agentsDir] } }));
+        setSettings({ delegate: { agentDirs: [agentsDir] } });
         try {
             const app = tuiSession();
             const job = await app.delegate.execute(
@@ -214,7 +214,7 @@ describe("launch", () => {
             assert.deepEqual(job.details.tools, ["read"]);
             await cancelJob(app, job);
         } finally {
-            rmSync(join(agentDir, "settings.json"), { force: true });
+            setSettings({});
             rmSync(agentsDir, { recursive: true, force: true });
         }
     });
@@ -226,7 +226,7 @@ describe("launch", () => {
             join(agentsDir, "reader.md"),
             "---\nname: reader\ndescription: reader agent\ntools: read\n---\nYou read.\n",
         );
-        writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ delegate: { agentDirs: [agentsDir] } }));
+        setSettings({ delegate: { agentDirs: [agentsDir] } });
         try {
             const app = tuiSession([], ["read", "probe_tool", "delegate", "delegate_steer"]);
             const launch = (tools?: unknown) =>
@@ -250,7 +250,7 @@ describe("launch", () => {
                 await cancelJob(app, plain);
             }
         } finally {
-            rmSync(join(agentDir, "settings.json"), { force: true });
+            setSettings({});
             rmSync(agentsDir, { recursive: true, force: true });
         }
     });
@@ -864,5 +864,29 @@ describe("cancel and strict parameters", () => {
         assert.equal(stringy.details.isolation, undefined);
         await cancelJob(app, nulled);
         await cancelJob(app, stringy);
+    });
+
+    // pi coerces a bare "null" for an array param into ["null"] before execute runs.
+    it('treats a ["null"] array optional as omitted', async () => {
+        const app = tuiSession();
+        const job = await app.delegate.execute(
+            "call",
+            {
+                agent: "explorer",
+                description: "array null params",
+                task: "trace it",
+                skills: ["null"],
+                tools: ["null"],
+            },
+            undefined,
+            () => {},
+            app.tuiCtx,
+        );
+        assert.equal(job.details.skills, undefined);
+        assert.ok(!job.details.tools.includes("null"));
+        const spawn = await findSpawn(`delegate-${job.details.id}`);
+        assert.ok(spawn, "child never spawned");
+        assert.ok(!spawn.some((arg) => arg.startsWith("Read these skills")), 'a ["null"] skill must pin nothing');
+        await cancelJob(app, job);
     });
 });

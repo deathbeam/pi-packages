@@ -119,17 +119,35 @@ export function superseded(messages: readonly unknown[], cwd: string): Array<{ t
         });
     });
 
-    function stale(candidate: Candidate): boolean {
-        return candidates.some((other) => {
-            if (other.index <= candidate.index || other.key !== candidate.key) return false;
-            if (candidate.kind === "bash") return true;
-            if (other.error) return false;
-            if (candidate.error) return true;
-            return (
-                (other.kind !== "read" && !other.noop) ||
-                (candidate.kind === "read" && other.kind === "read" && other.readKey === candidate.readKey)
-            );
-        });
+    // Grouped by key so a candidate scans only its own later siblings once, instead of every other result.
+    const byKey = new Map<string, Candidate[]>();
+    for (const candidate of candidates) {
+        const group = byKey.get(candidate.key);
+        if (group) group.push(candidate);
+        else byKey.set(candidate.key, [candidate]);
+    }
+    const stale = new Set<Candidate>();
+    for (const group of byKey.values()) {
+        const laterReadKeys = new Set<string>();
+        let laterNonError = false;
+        let laterSuperseding = false;
+        for (let i = group.length - 1; i >= 0; i--) {
+            const candidate = group[i]!;
+            const covered =
+                candidate.kind === "bash"
+                    ? i < group.length - 1
+                    : candidate.error
+                      ? laterNonError
+                      : laterSuperseding ||
+                        (candidate.kind === "read" &&
+                            candidate.readKey !== undefined &&
+                            laterReadKeys.has(candidate.readKey));
+            if (covered) stale.add(candidate);
+            if (candidate.error) continue;
+            laterNonError = true;
+            if (candidate.kind !== "read" && !candidate.noop) laterSuperseding = true;
+            if (candidate.kind === "read" && candidate.readKey !== undefined) laterReadKeys.add(candidate.readKey);
+        }
     }
 
     // A successful write result carries no anchors, so there is nothing to drop.
@@ -138,7 +156,7 @@ export function superseded(messages: readonly unknown[], cwd: string): Array<{ t
             (candidate) =>
                 candidate.index < lastAssistant &&
                 !(candidate.kind === "write" && !candidate.error) &&
-                stale(candidate),
+                stale.has(candidate),
         )
         .map(({ toolCallId, text }) => ({ toolCallId, text }));
 }

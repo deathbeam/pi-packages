@@ -229,6 +229,7 @@ export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir:
                     let lastJobsStart = 0;
                     const transcripts = new Map<string, Transcript>();
                     const loaded = new Set<string>();
+                    loadMessages(store.find(selectedId));
                     function jobs() {
                         return store.all();
                     }
@@ -240,6 +241,14 @@ export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir:
                         );
                         selectedId = items[Math.max(0, Math.min(items.length - 1, index + step))]?.id ?? selectedId;
                         top = undefined;
+                        loadMessages(store.find(selectedId));
+                    }
+                    // A restored or finished job has no live messages: read the child's session file on selection and
+                    // when a job finishes, never in render.
+                    function loadMessages(job: InspectJob | undefined) {
+                        if (!job || job.messages.length || job.status === "running" || loaded.has(job.id)) return;
+                        loaded.add(job.id);
+                        job.messages = sessionMessages(sessionDir, job.id);
                     }
                     // Format hints from the injected manager; an imported copy would not see the user's keybindings.
                     function hint(id: Keybinding | Keybinding[], description: string) {
@@ -294,14 +303,6 @@ export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir:
                         }
                         return value;
                     }
-                    // Restored jobs carry no messages: the child's session file is their history.
-                    function messagesOf(job: InspectJob) {
-                        if (!job.messages.length && job.status !== "running" && !loaded.has(job.id)) {
-                            loaded.add(job.id);
-                            job.messages = sessionMessages(sessionDir, job.id);
-                        }
-                        return job.messages;
-                    }
                     function renderJobs(width: number, items: InspectJob[], selectedIndex: number): string[] {
                         function row(text: string) {
                             return (
@@ -340,14 +341,13 @@ export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir:
                             bodyHeight() - 4 - tools.length - skills.length - (job.detail ? 1 : 0),
                         );
                         const view = transcript(job);
-                        const messages = messagesOf(job);
-                        view.sync(messages);
+                        view.sync(job.messages);
                         // A finished job keeps the totals captured at finish; a restored one recounts its transcript.
                         const usage = theme.fg(
                             "dim",
                             usageLine(
                                 theme,
-                                job.usage ?? usageFromMessages(messages, job.contextTokens),
+                                job.usage ?? usageFromMessages(job.messages, job.contextTokens),
                                 job.contextWindow,
                             ),
                         );
@@ -396,7 +396,11 @@ export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir:
                         }
                         return rows;
                     }
-                    stopRedraw = store.subscribe(() => tui.requestRender());
+                    stopRedraw = store.subscribe(() => {
+                        // finish() swaps the live job for a history entry with an empty transcript, so load it here.
+                        loadMessages(store.find(selectedId));
+                        tui.requestRender();
+                    });
                     return {
                         render(width: number) {
                             const items = jobs();
@@ -503,6 +507,7 @@ export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir:
                                 if (event.y < 2 || !target) return;
                                 selectedId = target.id;
                                 top = undefined;
+                                loadMessages(target);
                             } else return;
                             tui.requestRender();
                             return { handled: true };

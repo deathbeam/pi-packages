@@ -3,7 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, it, vi } from "vitest";
-import { cleanupTempDirs, tempDir, writeSettings } from "./helpers.ts";
+import { cleanupTempDirs, getSettings, setImages, tempDir } from "./helpers.ts";
 import index from "../index.ts";
 import { saveImages } from "../src/generate.ts";
 
@@ -73,9 +73,9 @@ function lastRequest() {
     return requests.at(-1)!;
 }
 
-index({ on: () => {}, registerTool: (tool: any) => (tools[tool.name] = tool) } as any);
+index({ on: () => {}, registerTool: (tool: any) => (tools[tool.name] = tool), getSettings } as any);
 
-beforeEach(() => writeSettings(project, openaiSettings));
+beforeEach(() => setImages(openaiSettings));
 
 afterEach(() => {
     globalThis.fetch = realFetch;
@@ -172,12 +172,12 @@ describe("image_generate", () => {
     });
 
     it("asks for images.generate when it is unset", async () => {
-        writeSettings(project, {});
+        setImages({});
         await assert.rejects(generate({ prompt: "x" }), /images\.generate/);
     });
 
     it("fills the Google generateContent request with x-goog-api-key", async () => {
-        writeSettings(project, googleSettings);
+        setImages(googleSettings);
         writeFileSync(join(project, "in.png"), png);
         await generate(
             { prompt: "a cat", image: ["in.png"] },
@@ -202,7 +202,7 @@ describe("image_generate", () => {
     });
 
     it("reads Google's snake_case inline_data response", async () => {
-        writeSettings(project, googleSettings);
+        setImages(googleSettings);
         const result = await generate(
             { prompt: "a cat" },
             [{ candidates: [{ content: { parts: [{ inline_data: { data: pngB64, mime_type: "image/png" } }] } }] }],
@@ -212,7 +212,7 @@ describe("image_generate", () => {
     });
 
     it("posts OpenRouter requests to chat completions with modalities", async () => {
-        writeSettings(project, openrouterSettings);
+        setImages(openrouterSettings);
         writeFileSync(join(project, "in.png"), png);
         await generate(
             { prompt: "a cat", image: ["in.png"] },
@@ -238,7 +238,7 @@ describe("image_generate", () => {
 
     it("fails when the provider returns no image data", async () => {
         await assert.rejects(generate({ prompt: "x" }, [{ data: [] }]), /no images/);
-        writeSettings(project, googleSettings);
+        setImages(googleSettings);
         await assert.rejects(generate({ prompt: "x" }, [{ candidates: [] }], context(googleModel)), /no image data/);
     });
 
@@ -250,6 +250,14 @@ describe("image_generate", () => {
             n: 1,
         });
         await generate({ prompt: "a cat", image: "null", size: "null" }, [{ data: [{ b64_json: pngB64 }] }]);
+        assert.deepEqual(JSON.parse(lastRequest().init.body), {
+            model: "cb/gemini-3.0-pro-image",
+            prompt: "a cat",
+            n: 1,
+        });
+        // pi coerces a bare "null" for an array param into ["null"] before execute runs.
+        await generate({ prompt: "a cat", image: ["null"] }, [{ data: [{ b64_json: pngB64 }] }]);
+        assert.equal(lastRequest().url, "https://api.inferhub.dev/v1/images/generations");
         assert.deepEqual(JSON.parse(lastRequest().init.body), {
             model: "cb/gemini-3.0-pro-image",
             prompt: "a cat",

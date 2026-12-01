@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, it } from "vitest";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { AssistantMessageComponent } from "@earendil-works/pi-coding-agent";
 import { sessionMessages } from "../src/child.ts";
-import { History, Transcript } from "../src/inspector.ts";
+import { History, registerInspector, Transcript } from "../src/inspector.ts";
+import { createJobStore } from "../src/store.ts";
 import { cleanup, jobEntry, sessionDir, themeStub } from "./helpers.ts";
 
 const { theme, colored, backgrounds } = themeStub();
@@ -252,5 +253,54 @@ describe("tool call rows", () => {
             colored.some(([color, text]) => color === "error" && text === "boom"),
             "a failed result must render in the error color",
         );
+    });
+});
+
+describe("delegate inspector", () => {
+    // finish() replaces the live job with a history entry whose transcript starts empty, so the open overlay must
+    // read the child's session file then; otherwise the selected job falls back to "Waiting for activity…".
+    it("shows a job's transcript once it finishes while open", async () => {
+        writeFileSync(
+            join(sessionDir, "2026-01-01T00-00-00-000Z_delegate-insp1.jsonl"),
+            `${JSON.stringify({ type: "session", id: "delegate-insp1" })}\n${JSON.stringify({
+                type: "message",
+                message: { role: "user", content: "inspect me" },
+            })}\n${JSON.stringify({
+                type: "message",
+                message: { role: "assistant", content: [{ type: "text", text: "finished answer" }] },
+            })}\n`,
+        );
+        const store = createJobStore(() => {});
+        const job: any = { ...jobEntry("insp1", "running"), controller: new AbortController() };
+        job.messages.push({ role: "user", content: "inspect me", timestamp: 1 });
+        store.launch(job);
+        const commands: Record<string, any> = {};
+        registerInspector(
+            { registerCommand: (name: string, options: any) => (commands[name] = options) } as any,
+            store,
+            sessionDir,
+        );
+        const keys: any = { matches: () => false, getKeys: () => [] };
+        let view: any;
+        let closed!: () => void;
+        const open = new Promise<void>((resolve) => (closed = resolve));
+        const ctx: any = {
+            mode: "tui",
+            ui: {
+                custom: (factory: any) => {
+                    view = factory({ terminal: { rows: 20 }, requestRender() {} }, theme, keys, () => {});
+                    return open;
+                },
+            },
+        };
+        const handler = commands.delegate!.handler("", ctx);
+        assert.match(view.render(100).join("\n"), /inspect me/, "the live transcript must render while running");
+        assert.ok(store.finish(job, "done"));
+        const finished = view.render(100).join("\n");
+        assert.match(finished, /inspect me/, "the finished job's reloaded transcript is missing");
+        assert.match(finished, /finished answer/, "the finished job's reloaded transcript is missing");
+        assert.doesNotMatch(finished, /Waiting for activity/);
+        closed();
+        await handler;
     });
 });

@@ -83,11 +83,9 @@ async function fetchCatalog(apiKey: string | undefined, signal: AbortSignal): Pr
     return payload.data.map(toPiModel).filter((model): model is ProviderModelConfig => model !== undefined);
 }
 
-export default async function (pi: ExtensionAPI) {
-    const envKey = process.env.SURPLUS_API_KEY;
-    let registry: ProviderModelConfig[] = process.env.PI_OFFLINE
-        ? []
-        : await fetchCatalog(envKey, AbortSignal.timeout(5000)).catch(() => []);
+// pi refreshes the catalog itself right after startup, through refreshModels below.
+export default function (pi: ExtensionAPI) {
+    let registry: ProviderModelConfig[] = [];
 
     pi.registerProvider("surplus", {
         name: "Surplus",

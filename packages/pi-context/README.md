@@ -23,7 +23,15 @@ Optional `context` settings live in `~/.pi/agent/settings.json` or `.pi/settings
 }
 ```
 
-- `compaction` is a `provider/model-id` string with an optional `:<thinking>` suffix, used as the compaction model. Project settings override global ones.
+- `compaction` is a `provider/model-id` string with an optional `:<thinking>` suffix, used as the compaction model.
+
+## Environment
+
+`PI_CACHE_RETENTION` picks the prompt-cache tier that gates pruning. Set it to `long` for models with an extended cache lifetime; anything else, including unset, uses the `short` tier.
+
+```sh
+PI_CACHE_RETENTION=long pi
+```
 
 ## Development
 

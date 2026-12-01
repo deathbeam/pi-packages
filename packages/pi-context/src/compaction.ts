@@ -1,29 +1,16 @@
 /** `context.compaction`: compact with a cheaper model than the session's. */
 
-import fs from "node:fs";
-import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { CONFIG_DIR_NAME, SettingsManager, compact, getAgentDir } from "@earendil-works/pi-coding-agent";
-
-function compactionSetting(file: string): string | undefined {
-    try {
-        const value = JSON.parse(fs.readFileSync(file, "utf8"))?.context?.compaction;
-        return typeof value === "string" && value ? value : undefined;
-    } catch {
-        return undefined;
-    }
-}
+import { SettingsManager, compact } from "@earendil-works/pi-coding-agent";
 
 function notify(ctx: ExtensionContext, message: string) {
     if (ctx.hasUI) ctx.ui.notify(`${message}; using the session model`, "warning");
 }
 
-/** `context.compaction` as "provider/model-id[:thinking]"; project settings override global ones. */
-export function readCompactionModel(cwd: string) {
-    const value =
-        compactionSetting(path.join(cwd, CONFIG_DIR_NAME, "settings.json")) ??
-        compactionSetting(path.join(getAgentDir(), "settings.json"));
-    if (!value) return undefined;
+/** `context.compaction` as "provider/model-id[:thinking]", as pi merged the global and project settings. */
+export function compactionModel(settings: object) {
+    const value = (settings as { context?: { compaction?: unknown } }).context?.compaction;
+    if (typeof value !== "string" || !value) return undefined;
     // Same `:<thinking>` suffix pi's --model takes; only known levels split, so ids like `llama3:8b` stay whole.
     const match = /^(.*):(off|minimal|low|medium|high|xhigh|max)$/.exec(value);
     const ref = match ? match[1] : value;
@@ -34,7 +21,8 @@ export function readCompactionModel(cwd: string) {
 
 export function registerCompaction(pi: ExtensionAPI): void {
     pi.on("session_before_compact", async (event, ctx) => {
-        const ref = readCompactionModel(ctx.cwd);
+        const settings = pi.getSettings();
+        const ref = compactionModel(settings);
         if (!ref) return;
         const model = ctx.modelRegistry.find(ref.provider, ref.id);
         if (!model) return notify(ctx, `context.compaction "${ref.value}" does not resolve to a known model`);
@@ -51,7 +39,7 @@ export function registerCompaction(pi: ExtensionAPI): void {
                 (ref.thinking ?? pi.getThinkingLevel()) as Parameters<typeof compact>[6],
                 (m, c, o) => ctx.modelRegistry.streamSimple(m, c, o),
                 undefined,
-                SettingsManager.inMemory(pi.getSettings()).getRetrySettings(),
+                SettingsManager.inMemory(settings).getRetrySettings(),
             );
             return { compaction };
         } catch (error) {

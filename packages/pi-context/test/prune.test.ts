@@ -75,6 +75,17 @@ const cases: Array<[string, any[], any, any, string[]]> = [
     ],
     ["failed edit leaves earlier read", [["r1", "read", readA]], ["x1", "edit", editA], { x1: { isError: true } }, []],
     [
+        "middle error still lets the latest re-read supersede",
+        [
+            ["r1", "read", readA],
+            ["x1", "read", readA],
+            ["r2", "read", readA],
+        ],
+        ["e9", "edit", { path: join(dir, "other.ts"), edits: [] }],
+        { x1: { isError: true } },
+        ["r1", "x1"],
+    ],
+    [
         "same bash command supersedes",
         [["b1", "bash", { command: "npm test" }]],
         ["b2", "bash", { command: "npm test" }],

@@ -4,11 +4,12 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext, KeybindingHints, Skill, Theme } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, renderDiff } from "@earendil-works/pi-coding-agent";
-import { Box, Container, Spacer, Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { Box, Container, Spacer, Text } from "@earendil-works/pi-tui";
 import {
     appendOutput,
     capDiff,
     capLines,
+    cappedRows,
     COLLAPSED_OUTPUT_LINES,
     type DelegateDetails,
     type DelegateReport,
@@ -94,18 +95,24 @@ function resolveSkills(names: string[], available: Skill[]): Skill[] {
     });
 }
 
+/** A model's arg as text: trimmed, and "" for the literal "null" a strict model sends for an omitted optional. */
 function argText(value: unknown): string {
-    return typeof value === "string" ? value : "";
+    const text = typeof value === "string" ? value.trim() : "";
+    return text === "null" ? "" : text;
 }
 
 function jobId(value: unknown): string {
-    return argText(value)
-        .trim()
-        .replace(/^job\s+/i, "");
+    return argText(value).replace(/^job\s+/i, "");
 }
 /** Strict models inject literal "null" for optional params they omit; treat it as absent. */
 function optional<T>(value: T): T | undefined {
     return (value as unknown) === null || value === "null" ? undefined : value;
+}
+
+/** pi coerces a bare "null" for an array param into ["null"] before execute runs; treat it as omitted. */
+function stringList(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    return value.length === 1 && value[0] === "null" ? [] : (value as string[]);
 }
 
 function resultText(result: { content: unknown }): string {
@@ -329,7 +336,7 @@ export default function (pi: ExtensionAPI) {
         const entrypoint = process.argv[1];
         if (!entrypoint) throw new Error("Pi CLI entrypoint missing; start Pi from its CLI to delegate.");
         const requested = fields.model ?? agent.model;
-        const models = configFor(ctx.cwd, ctx.isProjectTrusted()).models ?? {};
+        const models = configFor(pi.getSettings()).models;
         const { model, thinking } = resolveModel(requested, models, ctx);
         warnAlias(
             unresolvedAlias(requested, models),
@@ -477,7 +484,7 @@ export default function (pi: ExtensionAPI) {
     /** Swaps a running child's model over the RPC; the child confirms or rejects it, and never restarts. */
     async function swapModel(job: DelegateJob, request: string, ctx: ExtensionContext) {
         if (!job.swapModel) throw new Error(`Delegate job "${job.id}" cannot switch models.`);
-        const models = configFor(ctx.cwd, ctx.isProjectTrusted()).models ?? {};
+        const models = configFor(pi.getSettings()).models;
         const { model, explicit: level } = resolveModel(request, models, ctx);
         warnAlias(unresolvedAlias(request, models), "the delegate_steer request", ctx);
         if (!model) throw new Error(`No model found for "${request}".`);
@@ -522,8 +529,9 @@ export default function (pi: ExtensionAPI) {
         warnedAliases.clear();
         restoreSession(ctx);
         // Agents name an alias up front, so an unset one warns now instead of at the first delegate call.
-        const models = configFor(ctx.cwd, ctx.isProjectTrusted()).models ?? {};
-        for (const agent of agentsFor(ctx.cwd, ctx.isProjectTrusted()))
+        const settings = pi.getSettings();
+        const models = configFor(settings).models;
+        for (const agent of agentsFor(ctx.cwd, ctx.isProjectTrusted(), settings))
             warnAlias(unresolvedAlias(agent.model, models), `the ${agent.name} agent`, ctx);
     });
     pi.on("session_tree", (_event, ctx) => restoreSession(ctx));
@@ -532,7 +540,7 @@ export default function (pi: ExtensionAPI) {
         availableSkills = event.systemPromptOptions.skills ?? [];
         // Children run without the delegation tools, so only the orchestrating session gets the roster.
         if (pi.getActiveTools().includes("delegate")) {
-            event.systemPromptOptions.sections.agents = agentRoster(ctx.cwd, ctx.isProjectTrusted());
+            event.systemPromptOptions.sections.agents = agentRoster(ctx.cwd, ctx.isProjectTrusted(), pi.getSettings());
         }
         if (event.messageType !== "user") return;
         directCalls = 0;
@@ -642,11 +650,11 @@ export default function (pi: ExtensionAPI) {
             const model = optional(rawParams.model);
             const isolated = optional(rawParams.isolated);
             const cloneId = jobId(optional(rawParams.clone));
-            const skills = optional(rawParams.skills);
-            const tools = optional(rawParams.tools);
+            const skills = stringList(optional(rawParams.skills));
+            const tools = stringList(optional(rawParams.tools));
             if (cloneId && isolated === false) throw new Error("clone always runs isolated; omit isolated: false.");
             const clone = cloneId ? clonedJob(cloneId).isolation : undefined;
-            const agent = agentByName(ctx.cwd, agentName, ctx.isProjectTrusted());
+            const agent = agentByName(ctx.cwd, agentName, ctx.isProjectTrusted(), pi.getSettings());
             const effective = clone ? true : (isolated ?? agent.isolated);
             return runDelegate(
                 ctx,
@@ -661,8 +669,8 @@ export default function (pi: ExtensionAPI) {
         renderCall: callRenderer(
             "delegate",
             (args, theme) => {
-                const agent = argText(args?.agent).trim();
-                const description = argText(args?.description).trim();
+                const agent = argText(args?.agent);
+                const description = argText(args?.description);
                 const identity = [
                     agent ? theme.fg("toolTitle", theme.bold(agent)) : "",
                     description ? theme.fg("accent", description) : "",
@@ -753,7 +761,7 @@ export default function (pi: ExtensionAPI) {
                 throw new Error(
                     `The isolated clone of delegate job "${id}" was already applied or discarded; delegate_steer cannot continue it. Start a fresh delegate with a condensed brief instead.`,
                 );
-            const agent = agentByName(ctx.cwd, prior.agent, ctx.isProjectTrusted());
+            const agent = agentByName(ctx.cwd, prior.agent, ctx.isProjectTrusted(), pi.getSettings());
             return runDelegate(
                 ctx,
                 agent,
@@ -937,19 +945,13 @@ export default function (pi: ExtensionAPI) {
                 0,
                 0,
             );
-            return {
-                render: (width: number) => {
-                    // +1 keeps the leading blank row from eating into the cap.
-                    const { shown, hidden } = capLines(
-                        body.render(width),
-                        expanded ? Infinity : COLLAPSED_OUTPUT_LINES + 1,
-                    );
-                    return hidden
-                        ? [...shown, truncateToWidth(moreLines(theme, hidden, context.keyHint), width)]
-                        : shown;
-                },
-                invalidate: () => body.invalidate(),
-            };
+            // +1 keeps the leading blank row from eating into the cap.
+            return cappedRows(
+                (width) => body.render(width),
+                expanded ? Infinity : COLLAPSED_OUTPUT_LINES + 1,
+                theme,
+                context.keyHint,
+            );
         },
     });
 }

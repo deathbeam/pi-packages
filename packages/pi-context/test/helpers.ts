@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import extension from "../index.ts";
 
-// An isolated agent dir keeps the gain file and the global settings lookup deterministic.
+// An isolated agent dir keeps the gain file deterministic.
 export const agentDir = mkdtempSync(join(tmpdir(), "pi-context-agent-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
 
-/** A cwd that exists for the whole file; project settings live in `<dir>/.pi`. */
+/** A cwd that exists for the whole file. */
 export const dir = mkdtempSync(join(tmpdir(), "pi-context-test-"));
 
 export function cleanup(): void {
@@ -17,6 +17,13 @@ export function cleanup(): void {
 
 export function tempDir(prefix: string): string {
     return mkdtempSync(join(tmpdir(), prefix));
+}
+
+/** Settings the stubbed `pi.getSettings()` returns; pi merges the global and project files into them. */
+export let settings: Record<string, unknown> = {};
+
+export function setSettings(next: Record<string, unknown>): void {
+    settings = next;
 }
 
 /** An ExecResult, as pi.exec returns it. */
@@ -38,6 +45,7 @@ export const host = (exec: (command: string, args: string[]) => Promise<any>) =>
     const commands = new Map<string, any>();
     const pi: any = {
         exec,
+        getSettings: () => settings,
         on: (event: string, handler: (payload: any, ctx: any) => any) =>
             handlers.set(event, [...(handlers.get(event) ?? []), handler]),
         registerCommand: (name: string, command: any) => commands.set(name, command),

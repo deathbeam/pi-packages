@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, it } from "vitest";
 import extension from "../index.ts";
 
 const BASE_URL = "https://api.inferhub.dev/v1";
@@ -80,16 +80,20 @@ async function install(): Promise<{ name: string; config: any }> {
     return provider;
 }
 
-function installWithCatalog(): Promise<{ name: string; config: any }> {
+/** Register the provider, then run the keyed refresh pi does right after startup. */
+async function installWithCatalog(): Promise<{ name: string; config: any; models: any[] }> {
     stubFetch(catalog);
-    return install();
+    const provider = await install();
+    const models = await provider.config.refreshModels({
+        allowNetwork: true,
+        signal,
+        credential: { type: "api_key", key: "startup-key" },
+        publish: async () => {},
+    });
+    return { ...provider, models };
 }
 
 const noPublish = () => assert.fail("refresh must not publish without a network fetch");
-
-beforeAll(() => {
-    process.env.INFERHUB_API_KEY = "startup-key";
-});
 
 beforeEach(() => {
     calls.length = 0;
@@ -101,15 +105,10 @@ afterEach(() => {
     globalThis.fetch = realFetch;
 });
 
-afterAll(() => {
-    delete process.env.INFERHUB_API_KEY;
-    delete process.env.PI_OFFLINE;
-});
-
 describe("registration", () => {
-    it("registers the provider and fetches models and combos with the startup key", async () => {
-        combos = comboFixture;
-        const provider = await installWithCatalog();
+    it("registers the provider without fetching models", async () => {
+        stubFetch(catalog);
+        const provider = await install();
         assert.equal(provider.name, "inferhub");
         assert.deepEqual(
             {
@@ -120,38 +119,28 @@ describe("registration", () => {
             },
             { name: "InferHub", baseUrl: BASE_URL, apiKey: "$INFERHUB_API_KEY", api: "openai-completions" },
         );
+        assert.deepEqual(provider.config.models, []);
+        assert.deepEqual(calls, []);
+    });
+
+    it("fetches models and combos with the startup refresh key", async () => {
+        combos = comboFixture;
+        await installWithCatalog();
         assert.deepEqual(calls, [
             { url: MODELS_URL, auth: "Bearer startup-key" },
             { url: COMBOS_URL, auth: "Bearer startup-key" },
         ]);
     });
 
-    it("registers with no models when the catalog call fails", async () => {
-        stubFetch({}, 500);
-        const { config } = await install();
-        assert.deepEqual(config.models, []);
-    });
-
     it("keeps the catalog when the combos call fails", async () => {
         combos = [{ slug: "dropped" }];
         combosStatus = 500;
-        const { config } = await installWithCatalog();
+        const { models } = await installWithCatalog();
         assert.deepEqual(
-            config.models.filter((model: any) => model.id.startsWith("combo/")),
+            models.filter((model: any) => model.id.startsWith("combo/")),
             [],
         );
-        assert.equal(config.models.length, 7);
-    });
-
-    it("skips the startup fetch under PI_OFFLINE", async () => {
-        process.env.PI_OFFLINE = "1";
-        try {
-            const { config } = await installWithCatalog();
-            assert.deepEqual(config.models, []);
-            assert.deepEqual(calls, []);
-        } finally {
-            delete process.env.PI_OFFLINE;
-        }
+        assert.equal(models.length, 7);
     });
 });
 
@@ -170,8 +159,8 @@ describe("model catalog", () => {
 
     beforeAll(async () => {
         combos = comboFixture;
-        const { config } = await installWithCatalog();
-        models = Object.fromEntries(config.models.map((model: any) => [model.id, model]));
+        combosStatus = 200;
+        models = Object.fromEntries((await installWithCatalog()).models.map((model: any) => [model.id, model]));
     });
 
     it("lists one model per usable entry and resolvable combo", () => {
@@ -272,8 +261,8 @@ describe("refreshModels", () => {
     const apiKey = { type: "api_key", key: "secret" };
 
     it("serves the stored models offline without touching the network", async () => {
-        const { config } = await installWithCatalog();
-        const before = calls.length;
+        stubFetch(catalog);
+        const { config } = await install();
         assert.deepEqual(
             await config.refreshModels({
                 allowNetwork: false,
@@ -283,11 +272,11 @@ describe("refreshModels", () => {
             }),
             [{ id: "cached", name: "Cached" }],
         );
-        assert.equal(calls.length, before);
+        assert.deepEqual(calls, []);
     });
 
     it("keeps the known catalog without an api key", async () => {
-        const { config } = await installWithCatalog();
+        const { config, models } = await installWithCatalog();
         const before = calls.length;
         assert.deepEqual(
             await config.refreshModels({
@@ -296,13 +285,13 @@ describe("refreshModels", () => {
                 credential: { type: "oauth" },
                 publish: noPublish,
             }),
-            config.models,
+            models,
         );
         assert.equal(calls.length, before);
     });
 
     it("keeps the known catalog when the signal is already aborted", async () => {
-        const { config } = await installWithCatalog();
+        const { config, models } = await installWithCatalog();
         const before = calls.length;
         const aborted = new AbortController();
         aborted.abort();
@@ -313,7 +302,7 @@ describe("refreshModels", () => {
                 credential: apiKey,
                 publish: noPublish,
             }),
-            config.models,
+            models,
         );
         assert.equal(calls.length, before);
     });

@@ -35,7 +35,7 @@ Monorepo of pi extensions. Each `packages/<name>/` is published to npm on its ow
 
 ## Tools
 
-- Strict models send the literal string `"null"` for optional params they omit. Drop `null` and `"null"` from the optionals before reading any (see `definedParams` in pi-keenable, `execute` in pi-archive). Required params keep their value: `grep` with `pattern: "null"` searches for that text.
+- A strict model sends the literal string `"null"` for optionals it omits. pi drops `null` itself and rejects `"null"` for a number, boolean or enum optional before `execute`, so only a string optional needs the drop, and an array optional can arrive as `["null"]` (see `taskList` in pi-plan). Required params keep their value: `grep` with `pattern: "null"` searches for that text.
 - `content` is what the model reads; `details` is what the renderer reads. Render from `details` and keep `content` stable.
 - Reuse pi's rendering. pi resolves `renderCall` and `renderResult` per slot: omit `renderCall` for the default `name key=value` line, omit `renderResult` for text with a 10-line cap, the expand hint and error styling. Write a renderer only for a genuinely custom view.
 - Overriding a built-in tool name (pi-hashline's `read`/`grep`/`edit`) inherits the built-in renderer for any slot you omit.

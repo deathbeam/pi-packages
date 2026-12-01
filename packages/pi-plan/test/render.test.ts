@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
-import { markdownRows } from "../src/format.ts";
 import { call, create, plan, project, setup, strip, task, wire, type Setup } from "./helpers.ts";
 
 /** Every token renders as plain text, so assertions read the stripped output directly. */
@@ -372,12 +371,18 @@ describe("call headers", () => {
     });
 });
 
-describe("markdownRows", () => {
-    // render() runs every frame, so a body is lexed once per theme, width and text.
-    it("serves the second render of the same text from the cache", () => {
-        const text = "# Title\n\nA body line that wraps";
-        const rows = markdownRows(theme, text, 80);
-        assert.equal(markdownRows(theme, text, 80), rows, "the same rows were rendered again");
-        assert.notEqual(markdownRows(theme, text, 40), rows, "the width is not part of the key");
+describe("resultView", () => {
+    // pi renders every component every frame, so a view keeps its rows until the width changes.
+    it("reuses a frame's rows until the width changes", async () => {
+        const setup_ = setup(project());
+        await call(setup_, "plan", plan);
+        const result = await call(setup_, "plan_task", { plan: "foo", ...task() });
+        const component = setup_.tools.plan_task!.renderResult(result, { expanded: false, isPartial: false }, theme, {
+            ...context,
+            expanded: false,
+        });
+        const frame = component.render(100);
+        assert.equal(component.render(100), frame, "the second frame rendered the rows again");
+        assert.notEqual(component.render(80), frame, "a narrower width re-wrapped them");
     });
 });

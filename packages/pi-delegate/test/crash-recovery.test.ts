@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { afterAll, beforeAll, describe, it, vi } from "vitest";
 import {
-    agentDir,
     baseCtx,
     cleanup,
     fakePi,
@@ -13,6 +12,7 @@ import {
     overlayHarness,
     registerExtension,
     sessionDir,
+    setSettings,
     themeStub,
     withTimeout,
 } from "./helpers.ts";
@@ -300,8 +300,7 @@ describe("crash recovery", () => {
 
     // A tier swap must use the thinking level configured for that tier, exactly like a launch does.
     it("swaps to a tier with its configured thinking level", async () => {
-        const settings = join(agentDir, "settings.json");
-        writeFileSync(settings, JSON.stringify({ delegate: { models: { strong: "anthropic/big:high" } } }));
+        setSettings({ delegate: { models: { strong: "anthropic/big:high" } } });
         try {
             const app = recoverySession();
             const job = await app.launch.execute(
@@ -328,7 +327,7 @@ describe("crash recovery", () => {
             );
             await app.cancel.execute("call", { id: job.details.id }, undefined, () => {}, app.tuiCtx);
         } finally {
-            rmSync(settings, { force: true });
+            setSettings({});
         }
     });
 });

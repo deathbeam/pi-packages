@@ -1,21 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterAll, afterEach, describe, it } from "vitest";
-import { cleanupTempDirs, tempDir, writeSettings } from "./helpers.ts";
-import { readImagesSettings } from "../index.ts";
+import { describe, it } from "vitest";
+import { imagesSettings } from "../index.ts";
 import { splitModel } from "../src/generate.ts";
-
-const project = tempDir("pi-images-project-");
-const home = process.env.HOME!;
-
-/** The global half of the merge lives in `<HOME>/.pi/agent/settings.json`. */
-function writeGlobalSettings(images: unknown): void {
-    mkdirSync(join(home, ".pi", "agent"), { recursive: true });
-    writeFileSync(join(home, ".pi", "agent", "settings.json"), JSON.stringify({ images }));
-}
-
-afterAll(cleanupTempDirs);
 
 describe("splitModel", () => {
     it("splits at the first slash so ids may contain slashes", () => {
@@ -36,38 +22,27 @@ describe("splitModel", () => {
     });
 });
 
-describe("readImagesSettings", () => {
-    afterEach(() => writeGlobalSettings({}));
-
-    it("reads the project settings file", () => {
-        writeSettings(project, { vision: "anthropic/v", generate: "inferhub/g", outputDir: "out" });
-        assert.deepEqual(readImagesSettings(project), {
+describe("imagesSettings", () => {
+    // pi merges the global and project settings files, so a project key already overrode its global one.
+    it("reads the merged settings pi hands over", () => {
+        assert.deepEqual(imagesSettings({ images: { vision: "anthropic/v", outputDir: "g" } }), {
             vision: "anthropic/v",
+            outputDir: "g",
+        });
+        assert.deepEqual(imagesSettings({ images: { vision: "c/d", generate: "inferhub/g", outputDir: "out" } }), {
+            vision: "c/d",
             generate: "inferhub/g",
             outputDir: "out",
         });
     });
 
-    it("lets project settings override global ones", () => {
-        writeGlobalSettings({ vision: "a/b", outputDir: "g" });
-        writeSettings(project, { vision: "c/d" });
-        assert.deepEqual(readImagesSettings(project), { vision: "c/d", outputDir: "g" });
-    });
-
     it("ignores non-string and empty settings", () => {
-        writeSettings(project, { vision: 1, generate: null, outputDir: "" });
-        assert.deepEqual(readImagesSettings(project), {});
-        writeSettings(project, {});
-        assert.deepEqual(readImagesSettings(project), {});
+        assert.deepEqual(imagesSettings({ images: { vision: 1, generate: null, outputDir: "" } }), {});
+        assert.deepEqual(imagesSettings({ images: {} }), {});
     });
 
-    it("returns nothing when the project has no settings file", () => {
-        assert.deepEqual(readImagesSettings(tempDir("pi-images-empty-")), {});
-    });
-
-    it("returns nothing for an unparsable settings file", () => {
-        mkdirSync(join(project, ".pi"), { recursive: true });
-        writeFileSync(join(project, ".pi", "settings.json"), "{not json");
-        assert.deepEqual(readImagesSettings(project), {});
+    it("returns nothing without an images object", () => {
+        assert.deepEqual(imagesSettings({}), {});
+        assert.deepEqual(imagesSettings({ images: "vision" }), {});
     });
 });

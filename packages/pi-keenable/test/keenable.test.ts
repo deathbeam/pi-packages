@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeAll, beforeEach, describe, it } from "vitest";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import extension, { hardBreaks, markdownRows } from "../index.ts";
+import extension, { hardBreaks } from "../index.ts";
 
 const realFetch = globalThis.fetch;
 const calls: { url: string; init: any }[] = [];
@@ -189,12 +189,23 @@ describe("pi-keenable", () => {
             assert.equal(hardBreaks("```\na\nb\n```"), "```\na\nb\n```");
         });
     });
-    describe("markdownRows", () => {
-        it("serves the second render of the same text from the cache", () => {
-            const text = "# Title\n\nA body line that wraps";
-            const rows = markdownRows(renderTheme, text, 80);
-            assert.equal(markdownRows(renderTheme, text, 80), rows, "the same rows were rendered again");
-            assert.notEqual(markdownRows(renderTheme, text, 40), rows, "the width is not part of the key");
+    describe("resultView", () => {
+        // pi renders every component every frame, so a view keeps its rows until the width changes.
+        it("reuses a frame's rows until the width changes", () => {
+            const result = {
+                content: [{ type: "text", text: "# Title\nhttps://example.com/\n\nA body line that wraps" }],
+                details: { title: "Title", chars: 40 },
+            };
+            const component: any = tools.web_fetch.renderResult(
+                result,
+                { ...collapsed, expanded: true },
+                renderTheme,
+                renderContext,
+            );
+            const body = component.children.at(-1);
+            const frame = body.render(200);
+            assert.equal(body.render(200), frame, "the second frame rendered the body again");
+            assert.notEqual(body.render(100), frame, "a narrower width re-wrapped it");
         });
     });
 

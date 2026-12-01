@@ -27,8 +27,16 @@ const INPUT_MIME: Record<string, string> = {
     ".webp": "image/webp",
 };
 
+/** The image's dedupe key; hashing walks the whole base64 payload, so it runs once per block. */
+const IMAGE_KEYS = new WeakMap<ImageContent, string>();
+
 export function imageKey(block: ImageContent): string {
-    return createHash("sha256").update(`${block.mimeType}\n${block.data}`).digest("hex");
+    let key = IMAGE_KEYS.get(block);
+    if (!key) {
+        key = createHash("sha256").update(`${block.mimeType}\n${block.data}`).digest("hex");
+        IMAGE_KEYS.set(block, key);
+    }
+    return key;
 }
 
 export function splitModel(value: string): { provider: string; id: string } {

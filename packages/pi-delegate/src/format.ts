@@ -75,8 +75,6 @@ export const STATUS_COLORS = {
 const WIDGET_MAX_JOBS = 5;
 export const COLLAPSED_OUTPUT_LINES = 10;
 const MAX_OUTPUT_BYTES = 50 * 1024;
-/** Rendered markdown by theme, then width and text: render() runs every frame and a body can be long. */
-const MARKDOWN_CACHE = new WeakMap<Theme, Map<string, string[]>>();
 
 export function statusText(theme: Theme, status: JobStatus): string {
     return theme.fg(STATUS_COLORS[status], STATUS_ICONS[status]);
@@ -376,19 +374,38 @@ export function hardBreaks(text: string): string {
         .join("\n");
 }
 
-export function markdownRows(theme: Theme, text: string, width: number): string[] {
-    let cache = MARKDOWN_CACHE.get(theme);
-    if (!cache) MARKDOWN_CACHE.set(theme, (cache = new Map()));
-    const columns = Math.max(1, width);
-    const key = `${columns} ${text}`;
-    let rows = cache.get(key);
-    if (!rows) {
-        rows = new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme()).render(columns).map((line) => line.trimEnd());
-        // shortcut: the oldest entries go all at once past 200 bodies, upgrade to an LRU if that shows up.
-        if (cache.size >= 200) cache.clear();
-        cache.set(key, rows);
-    }
-    return rows;
+function markdownRows(text: string, width: number): string[] {
+    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
+        .render(Math.max(1, width))
+        .map((line) => line.trimEnd());
+}
+
+/** Rows that depend on nothing but the width: pi renders every component every frame, so compute them once. */
+function widthMemo(rows: (width: number) => string[]): Component {
+    let memo: { width: number; lines: string[] } | undefined;
+    return {
+        render: (width) => {
+            if (memo?.width !== width) memo = { width, lines: rows(width) };
+            return memo.lines;
+        },
+        invalidate() {
+            memo = undefined;
+        },
+    };
+}
+
+/** A body capped to `maxLines` rows, rendered once per width: render() runs every frame and a body can be long. */
+export function cappedRows(
+    body: (width: number) => readonly string[],
+    maxLines: number,
+    theme: Theme,
+    keyHint: KeybindingHints["keyHint"],
+): Component {
+    return widthMemo((width) => {
+        // Wrapping turns one long line into many, so the cap counts rendered rows.
+        const { shown, hidden } = capLines(body(width), maxLines);
+        return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, keyHint), width)] : shown;
+    });
 }
 
 export function appendOutput(
@@ -398,17 +415,9 @@ export function appendOutput(
     theme: Theme,
     keyHint: KeybindingHints["keyHint"],
 ): void {
-    container.addChild({
-        render: (width) => {
-            // Wrapping turns one long line into many rows, so the cap counts rendered rows.
-            const { shown, hidden } = capLines(
-                markdownRows(theme, body, width),
-                expanded ? Infinity : COLLAPSED_OUTPUT_LINES,
-            );
-            return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, keyHint), width)] : shown;
-        },
-        invalidate() {},
-    });
+    container.addChild(
+        cappedRows((width) => markdownRows(body, width), expanded ? Infinity : COLLAPSED_OUTPUT_LINES, theme, keyHint),
+    );
 }
 
 export function toolLayout(
@@ -426,17 +435,14 @@ export function toolLayout(
         );
     if (!payload.trim()) return container;
     if (toolName) container.addChild(new Spacer(1));
-    container.addChild({
-        render: (width) => {
-            // Wrapping turns one long line into many, so the cap counts rendered rows, not source lines.
-            const { shown, hidden } = capLines(
-                markdownRows(theme, payload, width),
-                expanded ? Infinity : COLLAPSED_OUTPUT_LINES,
-            );
-            return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, keyHint), width)] : shown;
-        },
-        invalidate() {},
-    });
+    container.addChild(
+        cappedRows(
+            (width) => markdownRows(payload, width),
+            expanded ? Infinity : COLLAPSED_OUTPUT_LINES,
+            theme,
+            keyHint,
+        ),
+    );
     return container;
 }
 

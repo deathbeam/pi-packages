@@ -58,21 +58,22 @@ describe("agent discovery", () => {
                 mkdirSync(dir, { recursive: true });
             for (const [dir, layer] of layers) writeFileSync(join(dir, "probe.md"), agentFile(layer));
             writeFileSync(join(configured, "probe.md"), agentFile("configured"));
-            writeFileSync(join(cwd, ".pi", "settings.json"), JSON.stringify({ delegate: { agentDirs: [configured] } }));
-            const winner = (trusted?: boolean) =>
-                agentsFor(cwd, trusted ?? true).find((agent) => agent.name === "probe")?.description;
+            const configuredSettings = { delegate: { agentDirs: [configured] } };
+            const winner = (trusted = true, settings: object = configuredSettings) =>
+                agentsFor(cwd, trusted, settings).find((agent) => agent.name === "probe")?.description;
 
             assert.equal(winner(), "configured");
             rmSync(configured, { recursive: true, force: true });
             assert.equal(winner(), "project-pi");
-            assert.equal(winner(false), "user-pi");
+            // pi drops an untrusted project's settings, so its agentDirs never reach the extension.
+            assert.equal(winner(false, {}), "user-pi");
             rmSync(join(cwd, ".pi", "agents"), { recursive: true, force: true });
             assert.equal(winner(), "project-agents");
             rmSync(join(project, ".agents"), { recursive: true, force: true });
             // The walk stops at the project's .git, so .agents/ above it is not a project layer.
             assert.equal(winner(), "user-pi");
             assert.ok(
-                agentsFor(cwd, true).some((agent) => agent.name === "explorer"),
+                agentsFor(cwd, true, configuredSettings).some((agent) => agent.name === "explorer"),
                 "bundled agents still load",
             );
         } finally {
@@ -90,7 +91,7 @@ describe("agent discovery", () => {
             mkdirSync(user, { recursive: true });
             writeFileSync(join(root, ".agents", "agents", "probe.md"), agentFile("home-agents"));
             writeFileSync(join(user, "probe.md"), agentFile("pi-agent-dir"));
-            const winner = () => agentsFor(root, true).find((agent) => agent.name === "probe")?.description;
+            const winner = () => agentsFor(root, true, {}).find((agent) => agent.name === "probe")?.description;
 
             assert.equal(winner(), "pi-agent-dir");
             rmSync(join(user, "probe.md"));
@@ -105,7 +106,6 @@ describe("agent discovery", () => {
 describe("agent roster", () => {
     it("shows each agent's model and isolation, and lists the configured and agent-named aliases", () => {
         const root = mkdtempSync(join(tmpdir(), "pi-delegate-roster-"));
-        const settings = join(agentDir, "settings.json");
         try {
             // A .git stops the project-layer walk, so the roster holds only the bundled and this agent dir.
             mkdirSync(join(root, ".git"), { recursive: true });
@@ -117,11 +117,9 @@ describe("agent roster", () => {
                 join(root, "raw.md"),
                 "---\nname: raw\ndescription: raw model\nmodel: provider/id\nisolated: true\n---\np\n",
             );
-            writeFileSync(
-                settings,
-                JSON.stringify({ delegate: { agentDirs: [root], models: { configured: "anthropic/h" } } }),
-            );
-            const roster = agentRoster(root, true);
+            const roster = agentRoster(root, true, {
+                delegate: { agentDirs: [root], models: { configured: "anthropic/h" } },
+            });
             assert.match(roster, /^- aliased: cheap one\n  model: cheap; tools: session tools$/m);
             assert.match(roster, /^- raw: raw model\n  model: provider\/id; tools: session tools; isolated: true$/m);
             const aliases = roster.split("\n").find((line) => line.startsWith("Model aliases"));
@@ -129,7 +127,6 @@ describe("agent roster", () => {
             assert.match(aliases!, /\bcheap\b/);
         } finally {
             rmSync(root, { recursive: true, force: true });
-            rmSync(settings, { force: true });
         }
     });
 });

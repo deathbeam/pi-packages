@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Api, ImageContent, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
-import { CONFIG_DIR_NAME, getAgentDir, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import { Container, Markdown, Spacer, TruncatedText, truncateToWidth } from "@earendil-works/pi-tui";
+import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { type Component, Container, Markdown, Spacer, TruncatedText, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { generateImages, imageKey, readInputImage, saveImages, splitModel } from "./src/generate.ts";
 
@@ -15,8 +13,6 @@ export type ImagesSettings = {
 
 const COLLAPSED_LINES = 10;
 const OMITTED_NOTE = "[Current model does not support images. The image will be omitted from this request.]";
-/** Rendered markdown by theme, then width and text: render() runs every frame and a prompt can be long. */
-const MARKDOWN_CACHE = new WeakMap<Theme, Map<string, string[]>>();
 
 const VISION_PROMPT = [
     "You are the eyes of a coding agent that cannot see this image.",
@@ -29,31 +25,15 @@ const VISION_PROMPT = [
 const descriptions = new Map<string, Promise<string>>();
 let warnedNotVision = false;
 
-function imagesFrom(path: string): ImagesSettings {
-    try {
-        const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-        const images = parsed && typeof parsed === "object" ? (parsed as { images?: unknown }).images : undefined;
-        if (!images || typeof images !== "object") return {};
-        const { vision, generate, outputDir } = images as Record<string, unknown>;
-        return {
-            ...(typeof vision === "string" && vision ? { vision } : {}),
-            ...(typeof generate === "string" && generate ? { generate } : {}),
-            ...(typeof outputDir === "string" && outputDir ? { outputDir } : {}),
-        };
-    } catch {
-        return {};
-    }
-}
-
-export function mergeImagesSettings(global: ImagesSettings, project: ImagesSettings): ImagesSettings {
-    return { ...global, ...project };
-}
-
-export function readImagesSettings(cwd: string): ImagesSettings {
-    return mergeImagesSettings(
-        imagesFrom(join(getAgentDir(), "settings.json")),
-        imagesFrom(join(cwd, CONFIG_DIR_NAME, "settings.json")),
-    );
+export function imagesSettings(settings: object): ImagesSettings {
+    const images = (settings as { images?: unknown }).images;
+    if (!images || typeof images !== "object") return {};
+    const { vision, generate, outputDir } = images as Record<string, unknown>;
+    return {
+        ...(typeof vision === "string" && vision ? { vision } : {}),
+        ...(typeof generate === "string" && generate ? { generate } : {}),
+        ...(typeof outputDir === "string" && outputDir ? { outputDir } : {}),
+    };
 }
 
 function describeImage(ctx: ExtensionContext, model: Model<Api>, block: ImageContent): Promise<string> {
@@ -105,23 +85,28 @@ function moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints["keyHi
     return `${theme.fg("muted", `... (${hidden} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
 }
 
-export function markdownRows(theme: Theme, text: string, width: number): string[] {
-    let cache = MARKDOWN_CACHE.get(theme);
-    if (!cache) MARKDOWN_CACHE.set(theme, (cache = new Map()));
-    const columns = Math.max(1, width);
-    const key = `${columns} ${text}`;
-    let rows = cache.get(key);
-    if (!rows) {
-        rows = new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme()).render(columns).map((line) => line.trimEnd());
-        // shortcut: the oldest entries go all at once past 200 bodies, upgrade to an LRU if that shows up.
-        if (cache.size >= 200) cache.clear();
-        cache.set(key, rows);
-    }
-    return rows;
+export function markdownRows(text: string, width: number): string[] {
+    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
+        .render(Math.max(1, width))
+        .map((line) => line.trimEnd());
 }
 
 function capLines<T>(lines: readonly T[], max: number): { shown: T[]; hidden: number } {
     return { shown: lines.slice(0, max), hidden: Math.max(0, lines.length - max) };
+}
+
+/** Rows that depend on nothing but the width: pi renders every component every frame, so compute them once. */
+function widthMemo(rows: (width: number) => string[]): Component {
+    let memo: { width: number; lines: string[] } | undefined;
+    return {
+        render: (width) => {
+            if (memo?.width !== width) memo = { width, lines: rows(width) };
+            return memo.lines;
+        },
+        invalidate() {
+            memo = undefined;
+        },
+    };
 }
 
 /** Content blocks of a message the vision model must replace, or undefined when it carries no image. */
@@ -140,7 +125,7 @@ export default function (pi: ExtensionAPI) {
     pi.on("context", async (event, ctx) => {
         // The hook runs on every LLM call; bail before touching settings when the model already sees images.
         if (ctx.model?.input.includes("image")) return;
-        const settings = readImagesSettings(ctx.cwd);
+        const settings = imagesSettings(pi.getSettings());
         if (!settings.vision) return;
 
         if (!event.messages.some((message) => imageContentOf(message) !== undefined)) return;
@@ -234,9 +219,16 @@ export default function (pi: ExtensionAPI) {
             // Strict models inject literal "null" for optional params they omit; drop it from the optionals, not the prompt.
             const params = { ...rawParams } as typeof rawParams & Record<string, unknown>;
             for (const key of ["image", "size"]) {
-                if (params[key] === null || params[key] === "null") delete params[key];
+                const value = params[key];
+                // pi coerces a bare "null" for an array param into ["null"] before execute runs.
+                if (
+                    value === null ||
+                    value === "null" ||
+                    (Array.isArray(value) && value.length === 1 && value[0] === "null")
+                )
+                    delete params[key];
             }
-            const settings = readImagesSettings(ctx.cwd);
+            const settings = imagesSettings(pi.getSettings());
             if (!settings.generate) {
                 throw new Error(
                     'Set "images.generate" to "provider/model-id" in .pi/settings.json to use image_generate.',
@@ -282,7 +274,7 @@ export default function (pi: ExtensionAPI) {
         },
 
         renderCall(args, theme, context) {
-            const model = readImagesSettings(context.cwd).generate;
+            const model = imagesSettings(pi.getSettings()).generate;
             const prompt = String(args?.prompt ?? "").trim();
             const container = new Container();
             container.addChild(
@@ -292,19 +284,18 @@ export default function (pi: ExtensionAPI) {
             );
             if (!prompt) return container;
             container.addChild(new Spacer(1));
-            container.addChild({
-                render: (width) => {
+            container.addChild(
+                widthMemo((width) => {
                     // Wrapping turns one long line into many rows, so the cap counts rendered rows.
                     const { shown, hidden } = capLines(
-                        markdownRows(theme, prompt, width),
+                        markdownRows(prompt, width),
                         context.expanded ? Infinity : COLLAPSED_LINES,
                     );
                     return hidden
                         ? [...shown, truncateToWidth(moreLines(theme, hidden, context.keyHint), width)]
                         : shown;
-                },
-                invalidate() {},
-            });
+                }),
+            );
             return container;
         },
     });

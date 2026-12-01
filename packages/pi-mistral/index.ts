@@ -143,15 +143,18 @@ export function callType(payload: Record<string, unknown>): string {
     return isObject(last) && last["role"] === "tool" ? SECONDARY_CALL : MAIN_CALL;
 }
 
-// The OS version and terminal do not change while pi runs.
-const OS_VERSION = osVersion();
-const TERMINAL_EMULATOR = terminalEmulator();
+// The OS version and terminal do not change while pi runs; macOS reads them from `sw_vers`, so they wait
+// for the first request instead of spawning a process on every pi start.
+let osVersionCache: string | undefined;
+let terminalCache: string | undefined;
 
 function requestMetadata(session_id: string, call_type: string): Record<string, string> {
+    osVersionCache ??= osVersion();
+    terminalCache ??= terminalEmulator();
     return {
         os: PLATFORM_IDS[platform()] ?? platform(),
         arch: machine(),
-        os_version: OS_VERSION,
+        os_version: osVersionCache,
         version: CLI_VERSION,
         session_id,
         message_id: randomUUID(),
@@ -159,7 +162,7 @@ function requestMetadata(session_id: string, call_type: string): Record<string, 
         agent_version: CLI_VERSION,
         client_name: CLI_NAME,
         client_version: CLI_VERSION,
-        terminal_emulator: TERMINAL_EMULATOR,
+        terminal_emulator: terminalCache,
         call_type,
         call_source: CALL_SOURCE,
         host_kind: HOST_KIND,

@@ -21,8 +21,8 @@ export type AgentFile = {
 };
 
 type DelegateConfig = {
-    agentDirs?: unknown;
-    models?: Record<string, unknown>;
+    agentDirs: string[];
+    models: Record<string, unknown>;
 };
 
 const BUNDLED_AGENT_DIR = fileURLToPath(new URL("../agents", import.meta.url));
@@ -37,17 +37,6 @@ function stringList(value: unknown): string[] {
         .filter((item): item is string => typeof item === "string")
         .map((item) => item.trim())
         .filter(Boolean);
-}
-
-function readConfig(path: string): DelegateConfig {
-    try {
-        const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-        if (!parsed || typeof parsed !== "object") return {};
-        const delegate = (parsed as { delegate?: unknown }).delegate;
-        return delegate && typeof delegate === "object" ? (delegate as DelegateConfig) : {};
-    } catch {
-        return {};
-    }
 }
 
 function loadAgents(dir: string): AgentFile[] {
@@ -107,12 +96,12 @@ function discoverAgents(cwd: string, configuredDirs: unknown, trusted: boolean):
     return [...agents.values()];
 }
 
-export function agentsFor(cwd: string, trusted: boolean): AgentFile[] {
-    return discoverAgents(cwd, configFor(cwd, trusted).agentDirs, trusted);
+export function agentsFor(cwd: string, trusted: boolean, settings: object): AgentFile[] {
+    return discoverAgents(cwd, configFor(settings).agentDirs, trusted);
 }
 
-export function agentByName(cwd: string, name: string, trusted: boolean): AgentFile {
-    const agents = agentsFor(cwd, trusted);
+export function agentByName(cwd: string, name: string, trusted: boolean, settings: object): AgentFile {
+    const agents = agentsFor(cwd, trusted, settings);
     const agent = agents.find((candidate) => candidate.name === name);
     if (!agent) {
         const names = agents.map((candidate) => candidate.name).join(", ") || "(none)";
@@ -126,19 +115,19 @@ export function projectTrusted(cwd: string): boolean {
     return new ProjectTrustStore(getAgentDir()).get(cwd) ?? !hasTrustRequiringProjectResources(cwd);
 }
 
-export function configFor(cwd: string, trusted: boolean): DelegateConfig {
-    const global = readConfig(join(getAgentDir(), "settings.json"));
-    // pi ignores project settings in an untrusted project.
-    const project = trusted ? readConfig(join(cwd, CONFIG_DIR_NAME, "settings.json")) : {};
+/** `delegate` from pi's merged settings: a project key replaces its global one, and an untrusted project adds nothing. */
+export function configFor(settings: object): DelegateConfig {
+    const delegate = (settings as { delegate?: unknown }).delegate;
+    const { agentDirs, models } = delegate && typeof delegate === "object" ? (delegate as Record<string, unknown>) : {};
     return {
-        agentDirs: [...stringList(global.agentDirs), ...stringList(project.agentDirs)],
-        models: { ...(global.models ?? {}), ...(project.models ?? {}) },
+        agentDirs: stringList(agentDirs),
+        models: models && typeof models === "object" ? (models as Record<string, unknown>) : {},
     };
 }
 
 /** The roster the orchestrator's system prompt lists; see the `before_agent_start` hook in index.ts. */
-export function agentRoster(cwd: string, trusted: boolean): string {
-    const agents = agentsFor(cwd, trusted);
+export function agentRoster(cwd: string, trusted: boolean, settings: object): string {
+    const agents = agentsFor(cwd, trusted, settings);
     const lines = [
         "Available agents for the delegate tool:",
         ...agents.flatMap((agent) => {
@@ -152,7 +141,7 @@ export function agentRoster(cwd: string, trusted: boolean): string {
     ];
     const aliases = [
         ...new Set([
-            ...Object.keys(configFor(cwd, trusted).models ?? {}),
+            ...Object.keys(configFor(settings).models),
             ...agents.flatMap((agent) => (agent.model && !/[/:]/.test(agent.model) ? [agent.model] : [])),
         ]),
     ];

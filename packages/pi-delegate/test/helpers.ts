@@ -117,6 +117,13 @@ export type RegisteredExtension = {
     nextMessage: () => Promise<{ message: any; options: any }>;
 };
 
+/** Settings the stubbed pi.getSettings() returns; pi merges the global and project files into them. */
+export let settings: Record<string, unknown> = {};
+
+export function setSettings(next: Record<string, unknown>): void {
+    settings = next;
+}
+
 /** A stub of the ExtensionAPI members the extension registers, capturing what the model and the UI see. */
 export function registerExtension(
     options: { activeTools?: string[]; on?: (event: string, handler: any) => void } = {},
@@ -144,6 +151,7 @@ export function registerExtension(
             tools.push(tool);
         },
         getActiveTools: () => options.activeTools ?? ["read"],
+        getSettings: () => settings,
         appendEntry: (customType: string, data: any) => savedEntries.push({ type: "custom", customType, data }),
     } as any);
     const tool = (name: string) => tools.find((entry) => entry.name === name);

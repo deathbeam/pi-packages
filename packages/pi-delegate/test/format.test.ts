@@ -4,11 +4,11 @@ import { renderDiff } from "@earendil-works/pi-coding-agent";
 import {
     appendOutput,
     capDiff,
+    cappedRows,
     COLLAPSED_OUTPUT_LINES,
     hardBreaks,
     jobLine,
     limitOutput,
-    markdownRows,
     piDiff,
     reportText,
     resultPreview,
@@ -324,13 +324,24 @@ describe("capDiff", () => {
     });
 });
 
-describe("markdownRows", () => {
-    // render() runs every frame, so a body is lexed once per theme, width and text.
-    it("serves the second render of the same text from the cache", () => {
+describe("cappedRows", () => {
+    // render() runs every frame, so a body is rendered once per width and a frame only reuses the rows it has.
+    it("renders a body once per width", () => {
         const { theme } = themeStub();
-        const text = "# Title\n\n1. one\n2. two\n\nA body line that wraps";
-        const rows = markdownRows(theme, text, 80);
-        assert.equal(markdownRows(theme, text, 80), rows, "the same rows were rendered again");
-        assert.notEqual(markdownRows(theme, text, 40), rows, "the width is not part of the key");
+        let renders = 0;
+        const body = cappedRows(
+            (width) => {
+                renders++;
+                return [`${width} columns`, "second row"];
+            },
+            COLLAPSED_OUTPUT_LINES,
+            theme,
+            keyHint,
+        );
+        const rows = body.render(80);
+        assert.deepEqual(rows, ["80 columns", "second row"]);
+        assert.equal(body.render(80), rows, "the same rows were rendered again");
+        assert.notEqual(body.render(40), rows, "the width is not part of the key");
+        assert.equal(renders, 2);
     });
 });

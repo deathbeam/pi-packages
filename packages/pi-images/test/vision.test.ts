@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterAll, beforeEach, describe, it } from "vitest";
-import { cleanupTempDirs, tempDir, writeSettings } from "./helpers.ts";
+import { cleanupTempDirs, getSettings, setImages, tempDir } from "./helpers.ts";
 import index from "../index.ts";
 
 const project = tempDir("pi-images-project-");
@@ -12,6 +12,7 @@ const described: { model: any; context: any; options: any }[] = [];
 index({
     on: (event: string, handler: unknown) => (handlers[event] = handler),
     registerTool: (tool: any) => (tools[tool.name] = tool),
+    getSettings,
 } as any);
 const context = handlers.context;
 
@@ -93,7 +94,7 @@ describe("registration", () => {
 // Tests use distinct image data because the description cache is process-wide and cannot be reset.
 describe("vision handoff", () => {
     it("passes messages through untouched for a vision-capable model", async () => {
-        writeSettings(project, { vision: "anthropic/v" });
+        setImages({ vision: "anthropic/v" });
         assert.equal(
             await context({ messages: transcript("dmlzaW9u") }, visionCtx({ input: ["text", "image"] })),
             undefined,
@@ -102,7 +103,7 @@ describe("vision handoff", () => {
     });
 
     it("replaces every image block with its description", async () => {
-        writeSettings(project, { vision: "anthropic/v" });
+        setImages({ vision: "anthropic/v" });
         const replaced = await context({ messages: transcript("aGk=") }, visionCtx());
         assert.deepEqual(replaced, {
             messages: [
@@ -133,7 +134,7 @@ describe("vision handoff", () => {
     });
 
     it("describes each image only once", async () => {
-        writeSettings(project, { vision: "anthropic/v" });
+        setImages({ vision: "anthropic/v" });
         const cached = () => transcript("Y2FjaGU=");
         const first = await context({ messages: cached() }, visionCtx());
         const second = await context({ messages: cached() }, visionCtx());
@@ -142,7 +143,7 @@ describe("vision handoff", () => {
     });
 
     it("warns and leaves images alone for an unresolvable vision model", async () => {
-        writeSettings(project, { vision: "unknown/m" });
+        setImages({ vision: "unknown/m" });
         const find = () => undefined;
         assert.equal(await context({ messages: transcript("dW5rbm93bg==") }, visionCtx({ find })), undefined);
         assert.deepEqual(notifications, [
@@ -154,7 +155,7 @@ describe("vision handoff", () => {
     });
 
     it("does not warn when the transcript has no images", async () => {
-        writeSettings(project, { vision: "unknown/m" });
+        setImages({ vision: "unknown/m" });
         const find = () => undefined;
         assert.equal(
             await context({ messages: [{ role: "user", content: "text only" }] }, visionCtx({ find })),
@@ -164,7 +165,7 @@ describe("vision handoff", () => {
     });
 
     it("warns once and passes images through when the vision model cannot see images", async () => {
-        writeSettings(project, { vision: "anthropic/blind" });
+        setImages({ vision: "anthropic/blind" });
         assert.equal(await context({ messages: transcript("YmxpbmQ=") }, blindVision()), undefined);
         assert.deepEqual(notifications, [
             {
@@ -177,7 +178,7 @@ describe("vision handoff", () => {
     });
 
     it("warns again after a new session starts", async () => {
-        writeSettings(project, { vision: "anthropic/blind" });
+        setImages({ vision: "anthropic/blind" });
         handlers.session_start({}, visionCtx());
         await context({ messages: transcript("c2Vzc2lvbg==") }, blindVision());
         assert.equal(notifications.length, 1);
@@ -187,7 +188,7 @@ describe("vision handoff", () => {
     });
 
     it("reports a failed description and retries it on the next request", async () => {
-        writeSettings(project, { vision: "anthropic/v" });
+        setImages({ vision: "anthropic/v" });
         const messages = [{ role: "user", content: [image("ZmFpbA==")] }];
         const failed = await context({ messages }, failingVision());
         assert.deepEqual(failed.messages[0].content, [{ type: "text", text: "[Image description: unavailable]" }]);
@@ -199,7 +200,7 @@ describe("vision handoff", () => {
     });
 
     it("describes the images of a request in parallel", async () => {
-        writeSettings(project, { vision: "anthropic/v" });
+        setImages({ vision: "anthropic/v" });
         const started: string[] = [];
         let release = () => {};
         const blocked = new Promise<void>((resolve) => (release = resolve));
@@ -227,7 +228,7 @@ describe("vision handoff", () => {
     });
 
     it("reports an empty description as a failure", async () => {
-        writeSettings(project, { vision: "anthropic/v" });
+        setImages({ vision: "anthropic/v" });
         const emptyVision = visionCtx({
             reply: async () => ({ stopReason: "stop", content: [{ type: "text", text: "   " }] }),
         });
@@ -244,7 +245,7 @@ describe("vision handoff", () => {
 
     // streamSimple resolves with the errored message instead of rejecting, e.g. when every combo member fails.
     it("reports the vision model's own error", async () => {
-        writeSettings(project, { vision: "anthropic/v" });
+        setImages({ vision: "anthropic/v" });
         const errorVision = visionCtx({
             reply: async () => ({
                 role: "assistant",

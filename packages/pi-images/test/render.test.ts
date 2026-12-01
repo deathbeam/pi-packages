@@ -3,16 +3,16 @@ import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { afterAll, describe, it } from "vitest";
-import { cleanupTempDirs, tempDir, writeSettings } from "./helpers.ts";
-import index, { hardBreaks, markdownRows } from "../index.ts";
+import { cleanupTempDirs, getSettings, setImages, tempDir } from "./helpers.ts";
+import index, { hardBreaks } from "../index.ts";
 
 const project = tempDir("pi-images-project-");
 const tools: Record<string, any> = {};
 const theme: any = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
 const longPrompt = ["START", ...Array(10).fill("a very detailed prompt"), "END"].join("\n");
 
-index({ on: () => {}, registerTool: (tool: any) => (tools[tool.name] = tool) } as any);
-writeSettings(project, { generate: "inferhub/cb/gemini-3.0-pro-image" });
+index({ on: () => {}, registerTool: (tool: any) => (tools[tool.name] = tool), getSettings } as any);
+setImages({ generate: "inferhub/cb/gemini-3.0-pro-image" });
 initTheme("dark");
 
 function render(prompt: string, { expanded = false, width = 80 } = {}): string[] {
@@ -56,11 +56,14 @@ describe("hardBreaks", () => {
     });
 });
 
-describe("markdownRows", () => {
-    it("serves the second render of the same text from the cache", () => {
-        const text = "# Title\n\nA body line that wraps";
-        const rows = markdownRows(theme, text, 80);
-        assert.equal(markdownRows(theme, text, 80), rows, "the same rows were rendered again");
-        assert.notEqual(markdownRows(theme, text, 40), rows, "the width is not part of the key");
+describe("renderCall", () => {
+    // pi renders every component every frame, so a call keeps its rows until the width changes.
+    it("reuses a frame's rows until the width changes", () => {
+        const context = { expanded: false, cwd: project, keyHint: () => "" };
+        const container: any = tools.image_generate.renderCall({ prompt: longPrompt }, theme, context);
+        const body = container.children.at(-1);
+        const frame = body.render(80);
+        assert.equal(body.render(80), frame, "the second frame rendered the rows again");
+        assert.notEqual(body.render(40), frame, "a narrower width re-wrapped them");
     });
 });

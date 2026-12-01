@@ -45,8 +45,6 @@ const STATUS = {
 
 /** pi caps a collapsed tool result at ten rows; the expansion shows all of them. */
 const COLLAPSED_LINES = 10;
-/** Rendered markdown by theme, then width and text: render() runs every frame and a body can be long. */
-const MARKDOWN_CACHE = new WeakMap<Theme, Map<string, string[]>>();
 
 /** An unknown status (an old session's result, a hand-edited file) shows as its raw value rather than crashing pi. */
 export function statusText(theme: Theme, status: PlanStatus): string {
@@ -126,6 +124,20 @@ function capLines<T>(lines: readonly T[], max: number): { shown: T[]; hidden: nu
     return { shown: lines.slice(0, max), hidden: Math.max(0, lines.length - max) };
 }
 
+/** Rows that depend on nothing but the width: pi renders every component every frame, so compute them once. */
+function widthMemo(rows: (width: number) => string[]): Component {
+    let memo: { width: number; lines: string[] } | undefined;
+    return {
+        render: (width) => {
+            if (memo?.width !== width) memo = { width, lines: rows(width) };
+            return memo.lines;
+        },
+        invalidate() {
+            memo = undefined;
+        },
+    };
+}
+
 /** A result view capped to ten rows until the user expands it, then in full. */
 function resultView(
     rows: (width: number) => string[],
@@ -133,30 +145,18 @@ function resultView(
     expanded: boolean,
     keyHint: KeybindingHints["keyHint"],
 ): Component {
-    return {
-        render: (width) => {
-            // Wrapping turns one long line into many rows, so the cap counts rendered rows.
-            const { shown, hidden } = capLines(rows(width), expanded ? Infinity : COLLAPSED_LINES + 1);
-            return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, keyHint), width)] : shown;
-        },
-        invalidate() {},
-    };
+    return widthMemo((width) => {
+        // Wrapping turns one long line into many rows, so the cap counts rendered rows.
+        const { shown, hidden } = capLines(rows(width), expanded ? Infinity : COLLAPSED_LINES + 1);
+        return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, keyHint), width)] : shown;
+    });
 }
 
-/** Markdown as trimmed rows: the hard breaks and the padding trim happen once per theme, width and text. */
-export function markdownRows(theme: Theme, text: string, width: number): string[] {
-    let cache = MARKDOWN_CACHE.get(theme);
-    if (!cache) MARKDOWN_CACHE.set(theme, (cache = new Map()));
-    const columns = Math.max(1, width);
-    const key = `${columns} ${text}`;
-    let rows = cache.get(key);
-    if (!rows) {
-        rows = new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme()).render(columns).map((line) => line.trimEnd());
-        // shortcut: the oldest entries go all at once past 200 bodies, upgrade to an LRU if that shows up.
-        if (cache.size >= 200) cache.clear();
-        cache.set(key, rows);
-    }
-    return rows;
+/** Markdown as trimmed rows: rendering pads every row to the width and colors it, so the padding goes. */
+export function markdownRows(text: string, width: number): string[] {
+    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
+        .render(Math.max(1, width))
+        .map((line) => line.trimEnd());
 }
 
 /** The present parts, a blank row between them: a call body never shows a gap for what the model omitted. */
@@ -172,17 +172,16 @@ function callLayout(toolName: string, identity: string, body: string, theme: The
     );
     if (!body.trim()) return container;
     container.addChild(new Spacer(1));
-    container.addChild({
-        render: (width) => {
+    container.addChild(
+        widthMemo((width) => {
             // Wrapping turns one long line into many rows, so the cap counts rendered rows.
             const { shown, hidden } = capLines(
-                markdownRows(theme, body, width),
+                markdownRows(body, width),
                 context.expanded ? Infinity : COLLAPSED_LINES,
             );
             return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, context.keyHint), width)] : shown;
-        },
-        invalidate() {},
-    });
+        }),
+    );
     return container;
 }
 
@@ -257,7 +256,7 @@ export function markdownView(
     const d = detailsOf(result, context);
     const text = d?.text;
     if (!text) return errorView(resultText(result), theme, context.isError);
-    return resultView((width) => ["", ...markdownRows(theme, text, width)], theme, options.expanded, context.keyHint);
+    return resultView((width) => ["", ...markdownRows(text, width)], theme, options.expanded, context.keyHint);
 }
 
 /** plan_list: a blank row, then the named plan's task rows, or one plan line each, then any unreadable file. */

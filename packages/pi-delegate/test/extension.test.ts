@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterAll, describe, it } from "vitest";
 import { COLLAPSED_OUTPUT_LINES } from "../src/format.ts";
-import { agentDir, baseCtx, cleanup, keyHint, registerExtension, tempGitRepo, themeStub } from "./helpers.ts";
+import { baseCtx, cleanup, keyHint, registerExtension, setSettings, tempGitRepo, themeStub } from "./helpers.ts";
 
 const { theme, colored } = themeStub();
 const argv = process.argv;
@@ -84,8 +84,7 @@ describe("registration", () => {
 
     // An unset alias silently uses the session model, so session start names it, not every delegate call.
     it("warns once per unset agent alias on session start", () => {
-        const settings = join(agentDir, "settings.json");
-        writeFileSync(settings, JSON.stringify({ delegate: { models: { cheap: "anthropic/h" } } }));
+        setSettings({ delegate: { models: { cheap: "anthropic/h" } } });
         try {
             const handlers: Record<string, any> = {};
             registerExtension({ on: (event, handler) => (handlers[event] = handler) });
@@ -98,7 +97,7 @@ describe("registration", () => {
             assert.ok(notices.some((notice) => /"strong"/.test(notice)));
             assert.ok(notices.every((notice) => !/"cheap"/.test(notice)));
         } finally {
-            rmSync(settings, { force: true });
+            setSettings({});
         }
     });
 
@@ -322,7 +321,7 @@ describe("tool renderers", () => {
             assert.ok(expanded.length > COLLAPSED_OUTPUT_LINES + 3);
             assert.ok(expanded.every((row: string) => visibleWidth(row) <= 80));
             assert.doesNotMatch(expanded.join("\n"), /more lines.*to expand/);
-            const indented = "    keep indentation";
+            const indented = "Payload:\n\n    keep indentation";
             const preserved = tool
                 .renderCall({ ...args, description: "", task: indented, message: indented }, theme, {
                     expanded: true,

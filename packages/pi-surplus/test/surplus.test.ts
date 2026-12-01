@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, it } from "vitest";
 import extension from "../index.ts";
 
 const BASE_URL = "https://api.surplusintelligence.ai/v1";
@@ -8,6 +8,7 @@ const CHAT_MODEL_IDS = ["vision-reasoner", "plain", "claude-x", "claude-lower", 
 
 const realFetch = globalThis.fetch;
 const calls: { url: string; init: any }[] = [];
+const signal = new AbortController().signal;
 
 const entry = (id: string, input: string[], output: string[], extra: Record<string, unknown> = {}) => ({
     id,
@@ -63,40 +64,62 @@ function stubFetch(body: unknown, status = 200) {
 const noPublish = () => assert.fail("refresh must not publish without a network fetch");
 
 let configured: any;
+
 async function install() {
     await extension({ registerProvider: (name: string, config: unknown) => (configured = { name, config }) } as any);
+    return configured.config;
+}
+
+/** What pi's startup refresh does right after the extension loads. */
+function refresh(config: any, options: Record<string, unknown> = {}) {
+    return config.refreshModels({ allowNetwork: true, signal, publish: async () => {}, ...options });
 }
 
 describe("pi-surplus", () => {
-    let config: any;
-
-    beforeAll(async () => {
-        process.env.SURPLUS_API_KEY = "startup-key";
-        stubFetch(catalog);
-        await install();
-        config = configured.config;
+    beforeEach(() => {
+        calls.length = 0;
     });
 
-    afterAll(() => {
+    afterEach(() => {
         globalThis.fetch = realFetch;
-        delete process.env.SURPLUS_API_KEY;
-        delete process.env.PI_OFFLINE;
     });
 
     describe("registration", () => {
-        it("registers the provider and loads the catalog with the startup key", () => {
+        it("registers the provider without fetching models", async () => {
+            stubFetch(catalog);
+            const config = await install();
             assert.deepEqual(
                 { name: configured.name, api: config.api, baseUrl: config.baseUrl, apiKey: config.apiKey },
                 { name: "surplus", api: "openai-completions", baseUrl: BASE_URL, apiKey: "$SURPLUS_API_KEY" },
             );
             assert.equal(config.name, "Surplus");
-            assert.equal(calls[0].url, `${BASE_URL}/models`);
-            assert.equal(calls[0].init.headers.Authorization, "Bearer startup-key");
+            assert.deepEqual(config.models, []);
+            assert.deepEqual(calls, []);
+        });
+    });
+
+    describe("model catalog", () => {
+        let models: any[];
+        let catalogCall: { url: string; init: any };
+
+        beforeAll(async () => {
+            stubFetch(catalog);
+            models = await refresh(await install());
+            catalogCall = calls[0];
+        });
+
+        it("fetches the public catalog without an authorization header", () => {
+            assert.equal(catalogCall.url, `${BASE_URL}/models`);
+            assert.equal(catalogCall.init.headers.Authorization, undefined);
         });
 
         it("keeps only text chat models and maps vendors to their api skin", () => {
             assert.deepEqual(
-                config.models.map(({ id, api, baseUrl }: any) => ({ id, api, baseUrl })),
+                models.map(({ id }: any) => id),
+                CHAT_MODEL_IDS,
+            );
+            assert.deepEqual(
+                models.map(({ id, api, baseUrl }: any) => ({ id, api, baseUrl })),
                 [
                     { id: "vision-reasoner", api: undefined, baseUrl: undefined },
                     { id: "plain", api: undefined, baseUrl: undefined },
@@ -109,7 +132,7 @@ describe("pi-surplus", () => {
         });
 
         it("converts prices per million, prefers top_provider limits and reads capabilities", () => {
-            assert.deepEqual(config.models[0], {
+            assert.deepEqual(models[0], {
                 id: "vision-reasoner",
                 name: "VISION-REASONER",
                 reasoning: true,
@@ -122,7 +145,7 @@ describe("pi-surplus", () => {
         });
 
         it("falls back to defaults for missing names, prices and zero limits", () => {
-            assert.deepEqual(config.models[1], {
+            assert.deepEqual(models[1], {
                 id: "plain",
                 name: "plain",
                 reasoning: false,
@@ -135,11 +158,10 @@ describe("pi-surplus", () => {
         });
     });
 
-    // Each keyed refresh replaces the provider's registry, so these run in order.
     describe("refreshModels", () => {
-        const signal = new AbortController().signal;
-
         it("serves cache-only refreshes without touching the network", async () => {
+            stubFetch(catalog);
+            const config = await install();
             assert.deepEqual(
                 await config.refreshModels({
                     allowNetwork: false,
@@ -149,22 +171,25 @@ describe("pi-surplus", () => {
                 }),
                 [{ id: "cached", name: "Cached" }],
             );
+            assert.deepEqual(calls, []);
         });
 
-        it("stays on the known catalog when aborted", async () => {
-            const before = calls.length;
+        it("returns the stored catalog without fetching when the signal is already aborted", async () => {
+            stubFetch(catalog);
+            const config = await install();
             const aborted = new AbortController();
             aborted.abort();
             const known = await config.refreshModels({
                 allowNetwork: true,
                 signal: aborted.signal,
+                stored: { models: [{ provider: "surplus", id: "cached", name: "Cached" }] },
                 publish: noPublish,
             });
             assert.deepEqual(
                 known.map(({ id }: any) => id),
-                CHAT_MODEL_IDS,
+                ["cached"],
             );
-            assert.equal(calls.length, before);
+            assert.deepEqual(calls, []);
         });
 
         it("fetches, persists and replaces the known catalog when keyed", async () => {
@@ -174,10 +199,9 @@ describe("pi-surplus", () => {
                     entry("claude-fresh", ["text"], ["text"], { provider: "Anthropic" }),
                 ],
             });
+            const config = await install();
             const published: any[] = [];
-            const refreshed = await config.refreshModels({
-                allowNetwork: true,
-                signal,
+            const refreshed = await refresh(config, {
                 credential: { type: "api_key", key: "secret" },
                 publish: async (publication: any) => published.push(publication),
             });
@@ -203,30 +227,19 @@ describe("pi-surplus", () => {
         });
 
         it("fetches unauthenticated when the credential is not an api key", async () => {
-            await config.refreshModels({
-                allowNetwork: true,
-                signal,
-                credential: { type: "oauth" },
-                publish: async () => {},
-            });
+            stubFetch(catalog);
+            const config = await install();
+            await refresh(config, { credential: { type: "oauth" } });
             assert.equal(calls.at(-1)!.init.headers.Authorization, undefined);
         });
-    });
 
-    describe("startup resilience", () => {
-        it("still registers the provider with no models when the catalog breaks", async () => {
+        it("rejects when the catalog fails so pi keeps the previous list", async () => {
             stubFetch({}, 500);
-            await install();
-            assert.deepEqual(configured.config.models, []);
-        });
-
-        it("skips the startup fetch entirely under PI_OFFLINE", async () => {
-            stubFetch(catalog);
-            const before = calls.length;
-            process.env.PI_OFFLINE = "1";
-            await install();
-            assert.deepEqual(configured.config.models, []);
-            assert.equal(calls.length, before);
+            const config = await install();
+            await assert.rejects(
+                () => refresh(config, { credential: { type: "api_key", key: "secret" } }),
+                /failed: 500/,
+            );
         });
     });
 });
