@@ -66,9 +66,10 @@ export default function (pi: ExtensionAPI) {
         promptSnippet:
             "Create a plan for multi-step work. Write its goal and detail, then one plan_task per verifiable step.",
         promptGuidelines: [
-            "When another agent works a task, run `plan_get` with the plan and task and open its brief with that output, unchanged; update the plan here from the agent's result, since a second writer would overwrite plan state.",
+            "When another agent works a plan task, open its brief with the unchanged `plan_get` output for that plan and task, then add the plan context the task needs (constraints, design decisions, out of scope); that output holds only the plan title and the one task.",
+            "When another agent finishes a plan task, record its result with `plan_update` yourself; a second writer would overwrite plan state.",
             "`plan_update` a task to `in_progress` when work starts, to `completed` only after its goal's check passed and with the result in the note (for example `npm test -- packages/x: 42 passed`), to `blocked` with what remains while its outcome is unproven, and to `cancelled` with the reason when the task is dropped (the user decided against it, or another task superseded it).",
-            "When the last task is `completed` or `cancelled`, run the plan `goal`'s check and record the result as a plan note.",
+            "When a plan's last task is `completed` or `cancelled`, run the plan `goal`'s check and record the result as a plan note.",
             'When the user refers to a plan by a loose name ("continue the npc draft"), run `plan_list`, then `plan_get` with the matching `plan` id.',
         ],
         parameters: Type.Object({
@@ -281,12 +282,10 @@ export default function (pi: ExtensionAPI) {
         name: "plan_get",
         label: "Get plan",
         description:
-            "Read a plan. Without task, the header and one row per task. With task, the same header plus that task's goal, detail and notes.",
+            "Read a plan. Without task, the header and one row per task. With task, the plan heading line, then that task's goal, detail and notes.",
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id." }),
-            task: Type.Optional(
-                Type.String({ description: "Task id to read alone, with the plan's header, goal and detail." }),
-            ),
+            task: Type.Optional(Type.String({ description: "Task id to read alone, under the plan heading line." })),
         }),
         executionMode: "sequential",
 

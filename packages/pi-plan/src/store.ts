@@ -204,9 +204,13 @@ export function noteItem(note: string): string[] {
     return [`- ${first}`, ...rest.map((line) => `  ${line}`)];
 }
 
+function planHeading(plan: Plan): string {
+    return `# Plan ${plan.id}: ${plan.title} (${closedCount(plan)}/${plan.tasks.length} closed)`;
+}
+
 function planBlock(plan: Plan): string {
     return [
-        `# Plan ${plan.id}: ${plan.title} (${closedCount(plan)}/${plan.tasks.length} closed)`,
+        planHeading(plan),
         "",
         "## Goal",
         plan.goal,
@@ -236,9 +240,9 @@ export function planText(plan: Plan): string {
     return [planBlock(plan), ...plan.tasks.map((task) => taskBlock(task))].join("\n\n");
 }
 
-/** The same plan header, then the one task an executor works from. */
+/** The plan heading line, then the task an executor works from; the plan's goal and detail would repeat in every delegated brief. */
 export function taskText(plan: Plan, task: PlanTask): string {
-    return [planBlock(plan), taskBlock(task)].join("\n\n");
+    return [planHeading(plan), taskBlock(task)].join("\n\n");
 }
 
 /** The plan header, then one row per task: the whole plan without every task's detail. */

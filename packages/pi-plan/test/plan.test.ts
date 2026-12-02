@@ -335,10 +335,15 @@ describe("plan_get", () => {
         assert.doesNotMatch(text(whole), /### Detail/, "the overview carries rows, not every brief");
 
         const slice = await call(setup_, "plan_get", { plan: "foo", task: "t2" });
-        assert.match(text(slice), /## Task t2 \[pending\]: wire the tool/);
+        assert.match(
+            text(slice),
+            /^# Plan foo: ship the widget \(0\/2 closed\)\n\n## Task t2 \[pending\]: wire the tool/,
+        );
         assert.match(text(slice), /Depends on: t1/);
         assert.match(text(slice), /### Goal\nnpm run check: no errors/);
         assert.doesNotMatch(text(slice), /render the widget/);
+        assert.doesNotMatch(text(slice), /the widget ships/, "the plan goal stays out of the task slice");
+        assert.doesNotMatch(text(slice), /src\/widget\.ts renders nothing yet/, "so does the plan detail");
     });
 
     it("keeps a multi-line note inside its list item", async () => {

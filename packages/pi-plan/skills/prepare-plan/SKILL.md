@@ -26,7 +26,7 @@ Write the plan with `plan` for the shell, then one `plan_task` per task. The pla
 
 5. **Write the tasks.** Prefer existing code and the smallest change that meets the goal. Split the work into tasks that are independently verifiable and leave the repo working. For a feature, slice by behaviour rather than by layer: "create with status and notes", not "add schema", then "add handler". For a wide mechanical refactor, plan expand, migrate, contract.
 
-    Each task is executed from `plan_get` with `plan` and `task` alone: the plan's goal and detail, and that one task. Write it for a reader who never saw this conversation.
+    Each task is executed from `plan_get` with `plan` and `task` alone: the plan heading line, and that one task. Write it for a reader who never saw this conversation.
 
     Fill `title`, `goal` and `detail` as the `plan_task` schema describes; the `Where:` line cites `path:line` for each file that changes.
 

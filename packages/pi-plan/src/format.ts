@@ -246,7 +246,7 @@ export function changeView(
     );
 }
 
-/** plan and plan_get return markdown: the plan header, or that header and the task's brief. */
+/** plan and plan_get return markdown: the plan header, or the plan heading line and the task's brief. */
 export function markdownView(
     result: ToolResult,
     options: { expanded: boolean },

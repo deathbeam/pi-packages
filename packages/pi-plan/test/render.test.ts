@@ -148,7 +148,7 @@ describe("plan_get", () => {
         assert.ok(lines.includes("src/widget.ts renders nothing yet"));
     });
 
-    it("renders one task with the plan's goal and detail", async () => {
+    it("renders one task under the plan's heading in one line", async () => {
         const setup_ = setup(project());
         await create(setup_);
         const lines = view(setup_, "plan_get", await call(setup_, "plan_get", { plan: "foo", task: "t2" }), true);
@@ -158,6 +158,8 @@ describe("plan_get", () => {
         assert.ok(lines.includes("npm run check: no errors"));
         assert.ok(lines.includes("src/tool.ts"));
         assert.ok(!lines.some((line) => line.includes("render the widget")));
+        assert.ok(!lines.includes("the widget ships"), "the plan goal stays out");
+        assert.ok(!lines.some((line) => line.includes("renders nothing yet")), "so does the plan detail");
     });
 
     it("caps the task brief until the result is expanded", async () => {

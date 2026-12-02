@@ -120,7 +120,7 @@ describe("registration", () => {
         assert.match(guidelines, /self-contained brief/);
         assert.match(guidelines, /`delegate`'s `skills`/);
         assert.match(guidelines, /side tasks included/);
-        assert.match(guidelines, /The delegate reads them first and follows them/);
+        assert.match(guidelines, /the delegate reads each passed skill before it starts/);
         const skills = delegate.parameters.properties.skills;
         assert.ok(skills, "delegate has no skills parameter");
         assert.match(skills.description, /the delegate reads these first/);

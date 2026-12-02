@@ -196,7 +196,7 @@ export default function (pi: ExtensionAPI) {
             "directory. For bitmap assets only; icons, logos and diagrams belong in SVG or CSS.",
         promptSnippet: "Generate or edit images from a prompt",
         promptGuidelines: [
-            "Use image_generate only for bitmap assets (photos, illustrations, textures, mockups); do not use it for icons, logos or diagrams that belong in SVG or CSS.",
+            "Use image_generate only for bitmap assets (photos, illustrations, textures, mockups); write icons, logos and diagrams as SVG or CSS.",
             "To edit an existing image with image_generate, pass it in `image` and state what to change and what to keep unchanged, and repeat that on every iteration.",
             "Quote any in-image text verbatim in the image_generate prompt, keep its exact capitalization, and say how many times it appears.",
             "Make one image_generate call per distinct asset.",
