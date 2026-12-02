@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 type FreeModel = { provider: string; id: string; api: string; cost: { input: number; output: number } };
 
+const API = "openai-completions";
 const CLI_VERSION = "1.19.0";
 const ID_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 // Zen's free lane answers a request without these names with 429 FreeUsageLimitError.
@@ -47,46 +49,62 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 // HTTP header names are case-insensitive, but a duplicate key would send both values.
-function setHeader(headers: Record<string, string | null>, name: string, value: string): void {
-    const lower = name.toLowerCase();
-    for (const key of Object.keys(headers)) {
-        if (key !== name && key.toLowerCase() === lower) delete headers[key];
+function openCodeHeaders(
+    headers: Record<string, string | null> | undefined,
+    session: string,
+): Record<string, string | null> {
+    const out: Record<string, string | null> = {};
+    for (const [name, value] of Object.entries(headers ?? {})) {
+        if (value === null || name.toLowerCase() !== "user-agent") out[name] = value;
     }
-    headers[name] = value;
+    out["User-Agent"] = `opencode/${CLI_VERSION}`;
+    out["x-opencode-client"] = "cli";
+    out["x-opencode-project"] = "global";
+    out["x-opencode-session"] = session;
+    out["x-opencode-request"] = `msg_${generatedId(false)}`;
+    return out;
+}
+
+function withGateTools(payload: unknown): unknown {
+    if (!isObject(payload)) return payload;
+    const tools = (Array.isArray(payload.tools) ? payload.tools : []) as Array<{ function?: { name?: string } }>;
+    const declared = new Set(tools.map((tool) => tool.function?.name));
+    const missing = GATE_TOOLS.filter((tool) => !declared.has(tool.function.name));
+    if (missing.length === 0) return payload;
+    // A tool-less loop request (e.g. --no-tools) must not start calling the stand-ins.
+    return { ...payload, tools: [...tools, ...missing], ...(tools.length === 0 && { tool_choice: "none" }) };
 }
 
 export default function (pi: ExtensionAPI): void {
-    // Zen keeps one free-lane session per OpenCode process and one request id per call.
+    // Zen keeps one free-lane session per pi session and one request id per call.
     const sessions = new Map<string, string>();
-
-    pi.on("before_provider_headers", (event, ctx) => {
-        const model = ctx.model;
-        if (!model || !isFreeModel(model)) return;
-
-        setHeader(event.headers, "User-Agent", `opencode/${CLI_VERSION}`);
-        setHeader(event.headers, "x-opencode-client", "cli");
-        setHeader(event.headers, "x-opencode-project", "global");
-        const session = ctx.sessionManager.getSessionId();
-        let id = sessions.get(session);
+    const session = (piSession: string | undefined): string => {
+        const key = piSession ?? "";
+        let id = sessions.get(key);
         if (!id) {
             id = `ses_${generatedId(true)}`;
-            sessions.set(session, id);
+            sessions.set(key, id);
         }
-        setHeader(event.headers, "x-opencode-session", id);
-        setHeader(event.headers, "x-opencode-request", `msg_${generatedId(false)}`);
-    });
+        return id;
+    };
 
-    pi.on("before_provider_request", (event, ctx) => {
-        const model = ctx.model;
-        if (!model || !isFreeModel(model) || model.api !== "openai-completions") return;
-        if (!isObject(event.payload)) return;
-        const tools: Array<{ function?: { name?: string } }> = Array.isArray(event.payload.tools)
-            ? event.payload.tools
-            : [];
-        const declared = new Set(tools.map((tool) => tool.function?.name));
-        const missing = GATE_TOOLS.filter((tool) => !declared.has(tool.function.name));
-        if (missing.length === 0) return;
-        // A tool-less loop request (e.g. --no-tools) must not start calling the stand-ins; summaries never reach this hook.
-        return { ...event.payload, tools: [...tools, ...missing], ...(tools.length === 0 && { tool_choice: "none" }) };
+    // A provider override sees the member model; the `before_provider_*` hooks only see the combo.
+    pi.registerProvider("opencode", {
+        api: API,
+        streamSimple: (model, context, options) => {
+            const stream = openAICompletionsApi();
+            if (!isFreeModel(model)) return stream.streamSimple(model, context, options);
+
+            // pi-ai's registry strips `transformHeaders` before calling a provider, so the headers go through options.
+            const id = session(options?.sessionId);
+            return stream.streamSimple(model, context, {
+                ...options,
+                headers: openCodeHeaders(options?.headers, id),
+                onPayload: async (payload, requestModel) => {
+                    const next = (await options?.onPayload?.(payload, requestModel)) ?? payload;
+                    return withGateTools(next);
+                },
+            });
+        },
     });
 }

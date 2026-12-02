@@ -1,7 +1,7 @@
 {
   "name": "@deathbeam/pi-mistral",
-  "version": "0.0.4",
-  "description": "Mistral models through the built-in mistral provider for Pi",
+  "version": "0.0.5",
+  "description": "Mistral models through the built-in mistral provider for Pi, billed to the Vibe allowance",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -23,6 +23,7 @@
     ]
   },
   "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*"
   }
 }
