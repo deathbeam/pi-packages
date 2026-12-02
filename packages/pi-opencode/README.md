@@ -1,6 +1,6 @@
 # [@deathbeam/pi-opencode](https://www.npmjs.com/package/@deathbeam/pi-opencode)
 
-OpenCode models through the built-in `opencode` provider.
+OpenCode models through the built-in `opencode` provider, with a live model catalog.
 Set `OPENCODE_API_KEY`.
 
 ## Installation

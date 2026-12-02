@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
-import type { AssistantMessageEvent, FetchFunction, Model } from "@earendil-works/pi-ai";
+import { afterEach, describe, it } from "vitest";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
+import type {
+    AssistantMessageEvent,
+    FetchFunction,
+    Model,
+    ModelsStoreEntry,
+    RefreshModelsContext,
+} from "@earendil-works/pi-ai";
 import type { ProviderConfig } from "@earendil-works/pi-coding-agent";
 import extension from "../index.ts";
 
@@ -123,5 +130,132 @@ describe("provider override", () => {
         assert.equal(first.request.headers["x-affinity"], again.request.headers["x-affinity"]);
         assert.notEqual(first.request.headers["x-affinity"], other.request.headers["x-affinity"]);
         assert.equal(first.request.headers["x-affinity"], metadata(first.request)["session_id"]);
+    });
+});
+
+const catalog = {
+    data: [
+        {
+            id: "zai-glm-5-4",
+            name: "GLM-5.4",
+            aliases: ["glm-5-4"],
+            max_context_length: 1000000,
+            capabilities: { completion_chat: true, reasoning: true, vision: true },
+        },
+        {
+            id: "glm-5-4",
+            name: null,
+            aliases: [],
+            max_context_length: 1000000,
+            capabilities: { completion_chat: true, reasoning: true },
+        },
+        {
+            id: "mistral-embed",
+            name: "Embed",
+            aliases: [],
+            max_context_length: 8192,
+            capabilities: { completion_chat: false, vision: true },
+        },
+        {
+            id: "mistral-large-latest",
+            name: "Large",
+            aliases: [],
+            max_context_length: 128000,
+            capabilities: { completion_chat: true },
+        },
+    ],
+};
+
+/** Replaces `fetch` with one that answers `status` + `body` and records the calls. */
+function stubFetch(status: number, body: unknown): { url: string; authorization: string }[] {
+    const calls: { url: string; authorization: string }[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), authorization: new Headers(init?.headers).get("authorization") ?? "" });
+        return new Response(JSON.stringify(body), { status });
+    }) as FetchFunction;
+    return calls;
+}
+
+function refreshContext(overrides: Partial<RefreshModelsContext> = {}): {
+    context: RefreshModelsContext;
+    published: ModelsStoreEntry[];
+} {
+    const published: ModelsStoreEntry[] = [];
+    const context: RefreshModelsContext = {
+        allowNetwork: true,
+        signal: new AbortController().signal,
+        credential: { type: "api_key", key: "secret" },
+        publish: async (publication) => {
+            if (publication.persist) published.push(publication.persist);
+            return true;
+        },
+        ...overrides,
+    };
+    return { context, published };
+}
+
+describe("model discovery", () => {
+    const builtin = getBuiltinModels("mistral");
+    const savedFetch = globalThis.fetch;
+    afterEach(() => {
+        globalThis.fetch = savedFetch;
+    });
+
+    it("adds chat models the catalog lacks after the built-in ones and persists the list", async () => {
+        const calls = stubFetch(200, catalog);
+        const { context, published } = refreshContext();
+        const models = await loadExtension().refreshModels!(context);
+        assert.deepEqual(models.slice(0, builtin.length), builtin);
+        assert.deepEqual(models.slice(builtin.length), [
+            {
+                id: "zai-glm-5-4",
+                name: "GLM-5.4",
+                api: "mistral-conversations",
+                provider: "mistral",
+                baseUrl: "https://api.mistral.ai",
+                input: ["text", "image"],
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                reasoning: true,
+                contextWindow: 1000000,
+                maxTokens: 131072,
+            },
+        ]);
+        assert.deepEqual(calls, [{ url: "https://api.mistral.ai/v1/models", authorization: "Bearer secret" }]);
+        assert.equal(published.length, 1);
+        assert.equal(published[0]!.models.length, models.length);
+        assert.equal(typeof published[0]!.checkedAt, "number");
+    });
+
+    it("restores the persisted list without touching the network", async () => {
+        const calls = stubFetch(200, catalog);
+        const { context } = refreshContext({
+            allowNetwork: false,
+            stored: { models: [{ ...model, id: "zai-glm-5-4" }] },
+        });
+        const models = await loadExtension().refreshModels!(context);
+        assert.deepEqual(
+            models.map((entry) => entry.id),
+            ["zai-glm-5-4"],
+        );
+        assert.equal(calls.length, 0);
+    });
+
+    it("falls back to the built-in catalog offline when nothing was persisted", async () => {
+        const calls = stubFetch(200, catalog);
+        const { context } = refreshContext({ allowNetwork: false });
+        assert.deepEqual(await loadExtension().refreshModels!(context), builtin);
+        assert.equal(calls.length, 0);
+    });
+
+    it("throws when the list cannot be fetched, so pi keeps the previous models", async () => {
+        stubFetch(500, {});
+        const { context } = refreshContext();
+        await assert.rejects(loadExtension().refreshModels!(context), /HTTP 500/);
+    });
+
+    it("throws on a malformed list, so pi keeps the previous models", async () => {
+        stubFetch(200, {});
+        const { context } = refreshContext();
+        await assert.rejects(loadExtension().refreshModels!(context), /no data array/);
     });
 });

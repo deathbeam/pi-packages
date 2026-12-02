@@ -1,10 +1,30 @@
 import { randomBytes } from "node:crypto";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 type FreeModel = { provider: string; id: string; api: string; cost: { input: number; output: number } };
+type Price = { price?: number; cache?: { read?: number; write?: number } };
+type ModelEntry = {
+    id: string;
+    name?: string;
+    type?: string;
+    recommended_api?: string;
+    modalities?: { input?: string[] };
+    capabilities?: { reasoning?: { supported?: boolean } };
+    limit?: { context?: number; output?: number };
+    cost?: { text?: { input?: Price; output?: Price } };
+};
 
 const API = "openai-completions";
+const MODELS_URL = "https://opencode.ai/inference/v1/models";
+// shortcut: Gemini's protocol key is unknown, so new Gemini models are skipped; add it once Zen lists one.
+const PROTOCOL_APIS: Record<string, Api> = {
+    "chat-completions": "openai-completions",
+    messages: "anthropic-messages",
+    responses: "openai-responses",
+};
 const CLI_VERSION = "1.19.0";
 const ID_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 // Zen's free lane answers a request without these names with 429 FreeUsageLimitError.
@@ -75,6 +95,48 @@ function withGateTools(payload: unknown): unknown {
     return { ...payload, tools: [...tools, ...missing], ...(tools.length === 0 && { tool_choice: "none" }) };
 }
 
+/** Chat models Zen serves that the built-in catalog does not list yet, on the endpoint of a sibling with the same api. */
+async function fetchUnknownModels(
+    key: string | undefined,
+    signal: AbortSignal,
+    builtin: readonly Model<Api>[],
+): Promise<Model<Api>[]> {
+    const response = await fetch(MODELS_URL, {
+        headers: key ? { Authorization: `Bearer ${key}` } : {},
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    });
+    if (!response.ok) throw new Error(`OpenCode model list: HTTP ${response.status}`);
+    const payload = (await response.json()) as { data?: ModelEntry[] };
+    if (!Array.isArray(payload.data)) throw new Error("OpenCode model list has no data array");
+    const known = new Set(builtin.map((model) => model.id));
+    const models: Model<Api>[] = [];
+    for (const entry of payload.data) {
+        const api = PROTOCOL_APIS[entry.recommended_api ?? ""];
+        const baseUrl = builtin.find((model) => model.api === api)?.baseUrl;
+        const context = entry.limit?.context;
+        if (entry.type !== "chat" || known.has(entry.id) || !api || !baseUrl || !context) continue;
+        const input = entry.cost?.text?.input;
+        models.push({
+            id: entry.id,
+            name: entry.name || entry.id,
+            api,
+            provider: "opencode",
+            baseUrl,
+            input: entry.modalities?.input?.some((type) => type.startsWith("image/")) ? ["text", "image"] : ["text"],
+            cost: {
+                input: input?.price ?? 0,
+                output: entry.cost?.text?.output?.price ?? 0,
+                cacheRead: input?.cache?.read ?? 0,
+                cacheWrite: input?.cache?.write ?? 0,
+            },
+            reasoning: entry.capabilities?.reasoning?.supported === true,
+            contextWindow: context,
+            maxTokens: entry.limit?.output ?? context,
+        });
+    }
+    return models;
+}
+
 export default function (pi: ExtensionAPI): void {
     // Zen keeps one free-lane session per pi session and one request id per call.
     const sessions = new Map<string, string>();
@@ -105,6 +167,16 @@ export default function (pi: ExtensionAPI): void {
                     return withGateTools(next);
                 },
             });
+        },
+        // pi calls this offline first, to restore what the last fetch persisted, then with network.
+        refreshModels: async (context) => {
+            const builtin = getBuiltinModels("opencode");
+            const stored = context.stored?.models.map(({ provider: _provider, ...model }) => model);
+            if (!context.allowNetwork || context.signal.aborted) return stored?.length ? stored : builtin;
+            const key = context.credential?.type === "api_key" ? context.credential.key : undefined;
+            const models = [...builtin, ...(await fetchUnknownModels(key, context.signal, builtin))];
+            await context.publish({ persist: { models, checkedAt: Date.now() } });
+            return models;
         },
     });
 }

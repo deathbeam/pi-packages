@@ -1,9 +1,20 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { arch, platform, release } from "node:os";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Model } from "@earendil-works/pi-ai";
 import { mistralConversationsApi } from "@earendil-works/pi-ai/compat";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
+
+type ModelCard = {
+    id: string;
+    name: string | null;
+    aliases?: string[];
+    max_context_length: number;
+    capabilities?: { completion_chat?: boolean; reasoning?: boolean; vision?: boolean };
+};
 
 const API = "mistral-conversations";
+const BASE_URL = "https://api.mistral.ai";
 const CLI_NAME = "vibe_rs";
 const CLI_VERSION = "3.2.0";
 const CALL_SOURCE = "vibe_code";
@@ -54,6 +65,42 @@ function vibeHeaders(
     return out;
 }
 
+function toModel(card: ModelCard): Model<"mistral-conversations"> {
+    return {
+        id: card.id,
+        name: card.name || card.id,
+        api: API,
+        provider: "mistral",
+        baseUrl: BASE_URL,
+        input: card.capabilities?.vision === true ? ["text", "image"] : ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        reasoning: card.capabilities?.reasoning === true,
+        contextWindow: card.max_context_length,
+        // Mistral publishes no output limit; hosted models such as GLM stop at 128k.
+        maxTokens: Math.min(card.max_context_length, 131072),
+    };
+}
+
+/** Chat models Mistral serves that the built-in catalog does not list yet. */
+async function fetchUnknownModels(
+    key: string,
+    signal: AbortSignal,
+    known: ReadonlySet<string>,
+): Promise<Model<"mistral-conversations">[]> {
+    const response = await fetch(`${BASE_URL}/v1/models`, {
+        headers: { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    });
+    if (!response.ok) throw new Error(`Mistral model list: HTTP ${response.status}`);
+    const payload = (await response.json()) as { data?: ModelCard[] };
+    if (!Array.isArray(payload.data)) throw new Error("Mistral model list has no data array");
+    // Alias ids such as mistral-large-latest are listed as separate entries; keep canonical ids only.
+    const aliases = new Set(payload.data.flatMap((card) => (card.aliases ?? []).filter((alias) => alias !== card.id)));
+    return payload.data
+        .filter((card) => card.capabilities?.completion_chat === true && !aliases.has(card.id) && !known.has(card.id))
+        .map(toModel);
+}
+
 export default function (pi: ExtensionAPI): void {
     const sessions = new Map<string, string>();
     const affinity = (sessionId: string | undefined): string => {
@@ -79,6 +126,17 @@ export default function (pi: ExtensionAPI): void {
                     return isObject(next) ? { ...next, metadata: requestMetadata(session) } : next;
                 },
             });
+        },
+        // pi calls this offline first, to restore what the last fetch persisted, then with network.
+        refreshModels: async (context) => {
+            const builtin = getBuiltinModels("mistral");
+            const stored = context.stored?.models.map(({ provider: _provider, ...model }) => model);
+            if (!context.allowNetwork || context.signal.aborted) return stored?.length ? stored : builtin;
+            const key = context.credential?.type === "api_key" ? (context.credential.key ?? "") : "";
+            const known = new Set(builtin.map((model) => model.id));
+            const models = [...builtin, ...(await fetchUnknownModels(key, context.signal, known))];
+            await context.publish({ persist: { models, checkedAt: Date.now() } });
+            return models;
         },
     });
 }

@@ -1,6 +1,6 @@
 # [@deathbeam/pi-mistral](https://www.npmjs.com/package/@deathbeam/pi-mistral)
 
-Mistral models through the built-in `mistral` provider.
+Mistral models through the built-in `mistral` provider, with a live model catalog.
 Set `MISTRAL_API_KEY`.
 
 ## Installation
