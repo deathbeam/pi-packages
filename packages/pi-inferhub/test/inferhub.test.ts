@@ -229,6 +229,20 @@ describe("model catalog", () => {
         );
     });
 
+    it("sends Z.AI's thinking and tool-stream knobs for GLM models only", () => {
+        const picked = (id: string) => {
+            const { thinkingFormat, zaiToolStream } = models[id].compat;
+            return { thinkingFormat, zaiToolStream };
+        };
+        assert.deepEqual(["glm-5.3", "zhipu/glm-5.3", "alias/glm-5.3", "plain", "cc/claude-haiku-4-5"].map(picked), [
+            { thinkingFormat: "zai", zaiToolStream: true },
+            { thinkingFormat: "zai", zaiToolStream: true },
+            { thinkingFormat: "zai", zaiToolStream: true },
+            { thinkingFormat: undefined, zaiToolStream: undefined },
+            { thinkingFormat: undefined, zaiToolStream: undefined },
+        ]);
+    });
+
     it("keeps a namespaced duplicate as a model of its own", () => {
         assert.deepEqual(
             [models["zhipu/glm-5.3"].name, models["zhipu/glm-5.3"].thinkingLevelMap.max],

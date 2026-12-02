@@ -45,6 +45,8 @@ const COMPAT = {
     supportsStrictMode: false,
     maxTokensField: "max_tokens",
 } as const;
+// Z.AI's own knobs, as pi's built-in zai provider sets them.
+const GLM_COMPAT = { thinkingFormat: "zai", zaiToolStream: true } as const;
 
 function thinkingLevelMap(advertised: string[]): ThinkingLevelMap {
     const map: ThinkingLevelMap = { off: "none" };
@@ -108,7 +110,7 @@ function toPiModel(
         // A 0 limit is missing data, unlike a 0 price, so it falls back to the default.
         contextWindow: smallest(sources, (source) => source.input_token_limit || undefined, 128000),
         maxTokens: smallest(sources, (source) => source.max_output_tokens || undefined, 16384),
-        compat: { ...COMPAT },
+        compat: { ...COMPAT, ...(bare.startsWith("glm") ? GLM_COMPAT : {}) },
     };
 }
 
