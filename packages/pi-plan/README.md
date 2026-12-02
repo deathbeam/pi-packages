@@ -5,7 +5,7 @@ Structured plans for multi-step work. A plan has a title, goal and detail, and h
 - `plan` creates a plan.
 - `plan_task` adds a task. A task can depend on tasks added before it.
 - `plan_update` sets a task's status or appends a note. It also replaces a task's title, goal, detail or `dependsOn`, or the plan's own title, goal and detail. Notes only append.
-- `plan_get` reads a plan, or one task under the plan heading line.
+- `plan_get` reads a plan, or one task with only the plan title above it.
 - `plan_list` lists every plan in the project.
 
 The `/plan` command opens a full-screen inspector over every plan. The bundled `prepare-plan` skill writes a plan. The `import-plan` skill migrates existing plan documents from `.plans/*.md`, Cursor, Kiro and Taskmaster.

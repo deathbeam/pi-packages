@@ -282,10 +282,10 @@ export default function (pi: ExtensionAPI) {
         name: "plan_get",
         label: "Get plan",
         description:
-            "Read a plan. Without task, the header and one row per task. With task, the plan heading line, then that task's goal, detail and notes.",
+            "Read a plan. Without task: the plan's title, goal, detail and notes, then one row per task. With task: the plan title, then that task's goal, detail and notes.",
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id." }),
-            task: Type.Optional(Type.String({ description: "Task id to read alone, under the plan heading line." })),
+            task: Type.Optional(Type.String({ description: "Task id; returns only the plan title and that task." })),
         }),
         executionMode: "sequential",
 
