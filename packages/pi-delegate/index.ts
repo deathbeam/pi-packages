@@ -604,7 +604,8 @@ export default function (pi: ExtensionAPI) {
             "You are the orchestrator: plan, split the work, brief delegates, and integrate their reports. Delegate on your own initiative. Your context is the scarce resource: everything you read stays in it, is re-sent with every request, and brings compaction closer.",
             "Delegate exploration, research, implementation beyond a small edit, build/test/debug loops, and reviews. Work directly only for reading one known file or the lines you are about to edit, one targeted search, a small edit (about 30 lines in one file), a quick verification (one test run or one cited line), or a command the user asked you to run. Shell one-liners and scripts that search or read code count as exploration.",
             "Your failure mode is drifting into doing the work yourself, one quick search at a time. Decide what to delegate before your first exploratory call; if one targeted search does not settle it, delegate the rest.",
-            "Write `delegate`'s `task` as a self-contained brief: the goal and why it matters, what you know (paths, symbols, errors), scope and constraints, whether to edit or only report, and what to return (format, length, path:line evidence).",
+            "Write `delegate`'s `task` as a self-contained brief: the goal and why it matters, what you know (paths, symbols, errors), scope and constraints, and whether to edit or only report.",
+            "Every delegate already reports the files it changed, each verification command with its result, and what remains unverified, in the format its agent's prompt sets; the brief asks only for what to return beyond that (length, path:line evidence).",
             "Pass in `delegate`'s `skills` every skill whose description covers any part of the brief, side tasks included. When unsure, pass it, since a delegate that lacks a skill cannot follow it. Name a skill there instead of restating its rules in the brief; the delegate reads each passed skill before it starts.",
             "Start every independent delegate before waiting on any, ideally in one message.",
             "Run concurrent jobs that edit or verify the same tree with `isolated: true`.",
@@ -645,7 +646,7 @@ export default function (pi: ExtensionAPI) {
             clone: Type.Optional(
                 Type.String({
                     description:
-                        "Job id of an isolated delegate; run in its clone instead of the main tree. Only one job runs in a clone at a time.",
+                        "Job id of an isolated delegate; run in its clone instead of the main tree. Only one job runs in a clone at a time; its base is `main-snapshot`.",
                 }),
             ),
         }),
