@@ -136,14 +136,15 @@ describe("provider override", () => {
 const catalog = {
     data: [
         {
-            id: "zai-glm-5-4",
-            name: "GLM-5.4",
-            aliases: ["glm-5-4"],
+            // GLM-5.4 shipped in pi-ai's built-in mistral catalog, so the fixture uses a newer id.
+            id: "zai-glm-5-5",
+            name: "GLM-5.5",
+            aliases: ["glm-5-5"],
             max_context_length: 1000000,
             capabilities: { completion_chat: true, reasoning: true, vision: true },
         },
         {
-            id: "glm-5-4",
+            id: "glm-5-5",
             name: null,
             aliases: [],
             max_context_length: 1000000,
@@ -208,8 +209,8 @@ describe("model discovery", () => {
         assert.deepEqual(models.slice(0, builtin.length), builtin);
         assert.deepEqual(models.slice(builtin.length), [
             {
-                id: "zai-glm-5-4",
-                name: "GLM-5.4",
+                id: "zai-glm-5-5",
+                name: "GLM-5.5",
                 api: "mistral-conversations",
                 provider: "mistral",
                 baseUrl: "https://api.mistral.ai",
@@ -230,12 +231,12 @@ describe("model discovery", () => {
         const calls = stubFetch(200, catalog);
         const { context } = refreshContext({
             allowNetwork: false,
-            stored: { models: [{ ...model, id: "zai-glm-5-4" }] },
+            stored: { models: [{ ...model, id: "zai-glm-5-5" }] },
         });
         const models = await loadExtension().refreshModels!(context);
         assert.deepEqual(
             models.map((entry) => entry.id),
-            ["zai-glm-5-4"],
+            ["zai-glm-5-5"],
         );
         assert.equal(calls.length, 0);
     });

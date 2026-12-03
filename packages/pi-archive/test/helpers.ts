@@ -151,12 +151,13 @@ export { beforeAgentStart, tool };
 
 export function archiveCtx(
     entries: any[] = [],
-    { dir = projA, file = currentFile }: { dir?: string; file?: string } = {},
+    { dir = projA, file = currentFile, usesDefault }: { dir?: string; file?: string; usesDefault?: boolean } = {},
 ) {
     return {
         sessionManager: {
             getEntries: () => entries,
             getSessionDir: () => dir,
+            usesDefaultSessionDir: () => usesDefault ?? path.basename(dir).startsWith("-"),
             getSessionFile: () => file,
         },
     };

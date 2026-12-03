@@ -2,7 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
 import { Container, Spacer, Text, TruncatedText } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
@@ -498,8 +498,10 @@ export default function (pi: ExtensionAPI) {
             }
             const sessionDir = ctx.sessionManager.getSessionDir();
             // Default sessions nest under an encoded-cwd dir; a custom session dir holds the JSONL files directly.
-            // shortcut: a custom dir named like --x-- reads as the default layout, use usesDefaultSessionDir() once it is exposed
-            const root = path.basename(sessionDir).startsWith("-") ? path.dirname(sessionDir) : sessionDir;
+            // shortcut: cast, ReadonlySessionManager lacks usesDefaultSessionDir, drop it once pi adds the method
+            const sm = ctx.sessionManager as SessionManager;
+            // pi --no-session reports "", and dirname("") is the cwd, so an absent dir must scan nothing.
+            const root = sessionDir && sm.usesDefaultSessionDir() ? path.dirname(sessionDir) : sessionDir;
             const result = await searchSessions(
                 root,
                 params.query,

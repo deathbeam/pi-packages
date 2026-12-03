@@ -1,7 +1,7 @@
 /** /usage — fullscreen token usage and cost dashboard. */
 
-import { basename, dirname, join } from "node:path";
-import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import { dirname, join } from "node:path";
+import type { ExtensionAPI, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 import {
@@ -157,10 +157,12 @@ export default function (pi: ExtensionAPI) {
             };
             let render = () => {};
             const agentDir = getAgentDir();
-            // getSessionDir() is this project's encoded-cwd dir under the default layout; count every project.
-            // shortcut: a custom dir named like --x-- reads as the default layout, use usesDefaultSessionDir() once it is exposed
+            // Under the default layout this is one project's encoded-cwd dir, so scan its parent to count every project.
             const projectDir = ctx.sessionManager.getSessionDir();
-            const sessionDir = basename(projectDir).startsWith("-") ? dirname(projectDir) : projectDir;
+            // shortcut: cast, ReadonlySessionManager lacks usesDefaultSessionDir, drop it once pi adds the method
+            const sm = ctx.sessionManager as SessionManager;
+            // pi --no-session reports "", and dirname("") is the cwd, so an absent dir must scan nothing.
+            const sessionDir = projectDir && sm.usesDefaultSessionDir() ? dirname(projectDir) : projectDir;
             const abort = new AbortController();
             const loaded = collectUsage(
                 sessionDir,

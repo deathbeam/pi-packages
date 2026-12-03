@@ -190,6 +190,26 @@ describe("missing archive", () => {
         });
         assert.match(missing.text, /No matches for "jwt" in 0 scanned session files\.$/);
     });
+
+    it("scans nothing when pi has no session dir", async () => {
+        // pi --no-session reports "", and dirname("") is the cwd, so a session here must not be found.
+        const cwd = process.cwd();
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-archive-empty-"));
+        fs.mkdirSync(path.join(dir, "proj"));
+        fs.writeFileSync(
+            path.join(dir, "proj", "2026-09-10T00-00-00-000Z_eeee.jsonl"),
+            JSON.stringify(message("emptyhit")),
+        );
+        process.chdir(dir);
+        try {
+            const result = await search({ query: "emptyhit" }, archiveCtx([], { dir: "", usesDefault: true }));
+            assert.deepEqual(hitLines(result.text), []);
+            assert.equal(result.details.filesScanned, 0);
+        } finally {
+            process.chdir(cwd);
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });
 
 describe("custom session dir", () => {
@@ -202,6 +222,25 @@ describe("custom session dir", () => {
             assert.equal(result.details.filesScanned, 1);
         } finally {
             cleanup();
+        }
+    });
+
+    it("scans a custom dir even when its name looks like a project dir", async () => {
+        const parent = fs.mkdtempSync(path.join(os.tmpdir(), "pi-archive-dash-"));
+        const dir = path.join(parent, "--x--");
+        fs.mkdirSync(dir);
+        fs.writeFileSync(path.join(dir, "2026-09-10T00-00-00-000Z_nnnn.jsonl"), JSON.stringify(message("dashdir hit")));
+        // A file beside the dir would also be found if the scan went to the parent.
+        fs.writeFileSync(
+            path.join(parent, "2026-09-10T00-00-00-000Z_pppp.jsonl"),
+            JSON.stringify(message("parentdir hit")),
+        );
+        try {
+            const result = await search({ query: "hit" }, archiveCtx([], { dir, usesDefault: false }));
+            assert.deepEqual(hitLines(result.text), ["- user: dashdir hit"]);
+            assert.equal(result.details.filesScanned, 1);
+        } finally {
+            fs.rmSync(parent, { recursive: true, force: true });
         }
     });
 });

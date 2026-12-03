@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterAll, beforeAll, describe, it } from "vitest";
@@ -80,6 +80,7 @@ function mount(
     rows = 24,
     bindings: Record<string, string> = {},
     paint: any = theme,
+    usesDefault: boolean = basename(sessionDirOverride).startsWith("-"),
 ): View {
     let view: View | undefined;
     let command: any;
@@ -95,7 +96,10 @@ function mount(
     };
     const ctx = {
         mode: "tui",
-        sessionManager: { getSessionDir: () => sessionDirOverride },
+        sessionManager: {
+            getSessionDir: () => sessionDirOverride,
+            usesDefaultSessionDir: () => usesDefault,
+        },
         ui,
     };
     void command.handler("", ctx);
@@ -263,6 +267,26 @@ describe("usage dashboard render", () => {
             assert.ok(total?.includes("$0.75"), `proj-b usage is counted: ${total}`);
         } finally {
             rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("counts nothing when pi has no session dir", async () => {
+        // pi --no-session reports "", and dirname("") is the cwd, so a session here must not be counted.
+        const cwd = process.cwd();
+        const dir = mkdtempSync(join(tmpdir(), "pi-usage-render-empty-"));
+        writeFileSync(
+            join(dir, "s.jsonl"),
+            [sessionHeader("e1", "/tmp/empty"), messageLine("anthropic", "claude", Date.now(), 5, 1000)].join("\n"),
+        );
+        process.chdir(dir);
+        try {
+            const view = mount("", 80, {}, theme, true);
+            await loaded(view);
+            const total = view.render(100).find((line) => line.includes("Total"));
+            assert.ok(total?.includes("$0.00"), `the cwd was not scanned: ${total}`);
+        } finally {
+            process.chdir(cwd);
+            rmSync(dir, { recursive: true, force: true });
         }
     });
 });
