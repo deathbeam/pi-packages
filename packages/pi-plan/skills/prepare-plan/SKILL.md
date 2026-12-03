@@ -36,7 +36,7 @@ Write the plan with `plan` for the shell, then one `plan_task` per task. The pla
 
 7. **Create the plan.** Call `plan` once for the shell: `title`, the plan `goal`, and the `detail` from step 4. Then call `plan_task` once per task in execution order; they may all go in one turn, since the calls run in order.
 
-8. **Review the design.** For a non-trivial plan, right after creating it and whether or not work starts now, delegate a reviewer to attack the plan `goal` and `detail` against the code: wrong assumptions about the code, a simpler design, and inputs that break it. Fold each accepted finding into the plan and record each rejected one with its reason in the plan `detail` (accepted behaviour changes or out of scope). The step is done when every finding is in the plan and a plan note says the design was reviewed.
+8. **Review the design.** For a non-trivial plan, right after creating it and whether or not work starts now, delegate a reviewer to attack it, pasting the `goal` and `detail` in the brief since the reviewer has no plan tools. Fold each accepted finding into the plan and record each rejected one with its reason in the plan `detail`. The step is done when every finding is in the plan and a plan note says the design was reviewed.
 
 ## Writing a goal
 

@@ -266,7 +266,7 @@ describe("launch", () => {
                 (arg) =>
                     arg.startsWith("The orchestrator, another agent") &&
                     arg.includes(
-                        "List every file you changed, including through shell commands, formatters or generators, and state what you verified and what you did not.",
+                        "List every file you changed, including through shell commands, formatters or generators; list each verification command with its result; and name what remains unverified.",
                     ),
             ),
         );
