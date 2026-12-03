@@ -261,6 +261,15 @@ describe("launch", () => {
         // The child writes its argv when it starts, just after execute returns.
         const spawn = await findSpawn(`delegate-${job.details.id}`);
         assert.ok(spawn, "child never spawned");
+        assert.ok(
+            spawn.some(
+                (arg) =>
+                    arg.startsWith("The orchestrator, another agent") &&
+                    arg.includes(
+                        "List every file you changed, including through shell commands, formatters or generators, and state what you verified and what you did not.",
+                    ),
+            ),
+        );
         assert.deepEqual(spawn.slice(0, 6), [
             "--mode",
             "rpc",

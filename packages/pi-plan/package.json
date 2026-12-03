@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-plan",
-  "version": "0.0.15",
+  "version": "0.0.16",
   "description": "Structured plans with tasks, dependencies and a full-screen plan inspector",
   "type": "module",
   "license": "MIT",
