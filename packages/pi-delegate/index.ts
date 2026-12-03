@@ -82,7 +82,7 @@ const INTERRUPTED_MESSAGE = "delegate-interrupted";
 const MODEL_PARAM =
     "Model alias (listed under Available agents) or an explicit provider/model id, with an optional :<thinking> suffix. Agents default to a fitting model, so set this only when the user asks for a model or a report shows the default fell short.";
 const DELEGATE_PROMPT =
-    "The orchestrator, another agent, wrote your task as a brief; you cannot see its conversation or ask it questions, so treat the brief as the user's whole request. Stay within the brief's scope and fill its gaps with your tools; if you are still blocked, stop and report what you tried and the exact blocker. The orchestrator sees none of your tool calls, only your final message: make that report stand alone and end it with statements. A report on a change carries its evidence: every file you touched, and each verification command you ran with its result.";
+    "The orchestrator, another agent, wrote your task as a brief; you cannot see its conversation or ask it questions, so treat the brief as the user's whole request. Stay within the brief's scope and fill its gaps with your tools; if you are still blocked, stop and report what you tried and the exact blocker. The orchestrator sees none of your tool calls, only your final message: make that report stand alone and end it with statements. A report carries its evidence: every file you touched, and each verification command you ran with its result.";
 
 function resolveSkills(names: string[], available: Skill[]): Skill[] {
     return names.map((name) => {
