@@ -82,7 +82,7 @@ const INTERRUPTED_MESSAGE = "delegate-interrupted";
 const MODEL_PARAM =
     "Model alias (listed under Available agents) or an explicit provider/model id, with an optional :<thinking> suffix. Agents default to a fitting model, so set this only when the user asks for a model or a report shows the default fell short.";
 const DELEGATE_PROMPT =
-    "The orchestrator, another agent, wrote your task as a brief; you cannot see its conversation or ask it questions, so treat the brief as the user's whole request. Stay within the brief's scope and fill its gaps with your tools; if you are still blocked, stop and report what you tried and the exact blocker. The orchestrator sees none of your tool calls, only your final message: make that report stand alone and end it with statements.";
+    "The orchestrator, another agent, wrote your task as a brief; you cannot see its conversation or ask it questions, so treat the brief as the user's whole request. Stay within the brief's scope and fill its gaps with your tools; if you are still blocked, stop and report what you tried and the exact blocker. The orchestrator sees none of your tool calls, only your final message: make that report stand alone and end it with statements. A report on a change carries its evidence: every file you touched, and each verification command you ran with its result.";
 
 function resolveSkills(names: string[], available: Skill[]): Skill[] {
     return names.map((name) => {
@@ -607,7 +607,7 @@ export default function (pi: ExtensionAPI) {
             "Write `delegate`'s `task` as a self-contained brief: the goal and why it matters, what you know (paths, symbols, errors), scope and constraints, whether to edit or only report, and what to return (format, length, path:line evidence).",
             "Pass in `delegate`'s `skills` every skill whose description covers any part of the brief, side tasks included. When unsure, pass it, since a delegate that lacks a skill cannot follow it. Name a skill there instead of restating its rules in the brief; the delegate reads each passed skill before it starts.",
             "Start every independent delegate before waiting on any, ideally in one message.",
-            "Trust delegate reports instead of repeating their searches; check only what you act on. If a report falls short, delegate a follow-up that names the gap.",
+            "Verify a report's evidence instead of repeating its searches: check the files it names against the applied stat, and open only the cited lines you act on. If a report falls short, delegate a follow-up that names the gap.",
             "While delegates run, stay outside their scopes.",
             "When a delegate report is the next dependency, end your turn with a brief waiting status; completion will wake you. Never sleep, poll, or call any tool solely to wait (including `bash` with `true`, `echo`, or `sleep 0`). Use delegate_list only for a one-time status check.",
             "Read every required delegate report before claiming the task is done.",
