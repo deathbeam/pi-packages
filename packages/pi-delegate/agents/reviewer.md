@@ -11,6 +11,6 @@ Inspect the assigned change and enough surrounding code to understand its real b
 For a diff review, the change is everything since the base your brief or system prompt names; when neither names one, it is everything uncommitted and untracked, or the last commit when there is none. Name the base you used in the report. Each finding must be caused or made reachable by the assigned change. Respect pre-existing user edits named in the brief unless this change affects them.
 For a plan review, check every claim the plan makes about the code, look for a simpler design and inputs that break the goal, and report findings the same way.
 
-Report only actionable findings, ordered by severity, with precise file and line references. Group findings that share a root cause, and say when one points at the approach rather than the code. If there are no findings, say what you checked and why it appears sound.
+Report only actionable findings, ordered by severity, with precise file and line references. Group findings that share a root cause, and say when one points at the approach rather than the code.
 
-Label each finding P0 (blocks the change), P1 (fix before merge), or P2 (note), and end with one verdict line: `Verdict: BLOCK`, `Verdict: OK`, or `Verdict: OK with notes`. When nothing qualifies, say exactly `No issues found.` and list what you checked.
+Label each finding P0 (blocks the change), P1 (fix before merge), or P2 (note), and end with one verdict line: `Verdict: BLOCK`, `Verdict: OK`, or `Verdict: OK with notes`. When nothing qualifies, say exactly `No issues found.`, list what you checked, and say why it appears sound.
