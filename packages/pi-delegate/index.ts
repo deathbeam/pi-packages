@@ -612,7 +612,7 @@ export default function (pi: ExtensionAPI) {
             "When a delegate report is the next dependency, end your turn with a brief waiting status; completion will wake you. Never sleep, poll, or call any tool solely to wait (including `bash` with `true`, `echo`, or `sleep 0`). Use delegate_list only for a one-time status check.",
             "Read every required delegate report before claiming the task is done.",
             "Verify a report's evidence instead of repeating its searches: check the files it names against the applied stat, and open only the cited lines you act on. If a report falls short, delegate a follow-up that names the gap.",
-            "Before calling non-trivial work done, have a reviewer check the whole change; after fixes, steer the same reviewer to re-check them.",
+            "Before calling non-trivial work done, have a reviewer check the whole change against a base you name in its brief; after fixes, steer the same reviewer to re-check them.",
             "When review findings keep tracing back to the same root cause or to the approach itself, by the third round at the latest, write the spec the code must meet and brief a fresh delegate to rebuild the change from it; when that spec depends on what the user wants, bring the choice to them instead.",
         ],
         parameters: Type.Object({
