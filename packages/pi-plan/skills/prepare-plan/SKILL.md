@@ -32,7 +32,7 @@ Write the plan with `plan` for the shell, then one `plan_task` per task. The pla
 
     Add `dependsOn` only for a real dependency; tasks without one may run at the same time, in parallel agents, so keep their files disjoint.
 
-6. **Self-check.** Trace every requirement in the request to a task, and every task to a goal with a check. Replace each "handle edge cases" or "write tests" with the behaviour and the check. Confirm that no task names a path or interface that a later task defines differently. Read each task as `plan_get` will show it and confirm it can be done and checked without this conversation. Confirm the plan `goal`'s check fails before the tasks and passes after them.
+6. **Self-check.** Trace every requirement in the request to a task, and every task to a goal with a check. Replace each "handle edge cases" or "write tests" with the behaviour and the check. Confirm that no task names a path or interface that a later task defines differently. Read each task as `plan_get` will show it and confirm it leaves no design decision and can be done and checked without this conversation. Confirm the plan `goal`'s check fails before the tasks and passes after them.
 
 7. **Create the plan.** Call `plan` once for the shell: `title`, the plan `goal`, and the `detail` from step 4. Then call `plan_task` once per task in execution order; they may all go in one turn, since the calls run in order.
 
