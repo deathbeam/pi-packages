@@ -1,6 +1,14 @@
+import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
     calculateContextTokens,
+    DEFAULT_MAX_BYTES,
+    DEFAULT_MAX_LINES,
+    formatSize,
     getMarkdownTheme,
+    truncateHead,
     type KeybindingHints,
     type Theme,
 } from "@earendil-works/pi-coding-agent";
@@ -74,7 +82,6 @@ export const STATUS_COLORS = {
 /** Each job takes up to 3 rows (job, tool call, tool result); older ones collapse into a footer. */
 const WIDGET_MAX_JOBS = 5;
 export const COLLAPSED_OUTPUT_LINES = 10;
-const MAX_OUTPUT_BYTES = 50 * 1024;
 
 export function statusText(theme: Theme, status: JobStatus): string {
     return theme.fg(STATUS_COLORS[status], STATUS_ICONS[status]);
@@ -227,22 +234,39 @@ export function capLines<T>(lines: readonly T[], maxLines: number): { shown: T[]
     return { shown: lines.slice(0, maxLines), hidden: Math.max(0, lines.length - maxLines) };
 }
 
-/** Cap child output without splitting UTF-8 characters. */
-export function limitOutput(text: string, maxBytes = MAX_OUTPUT_BYTES): string {
-    const buffer = Buffer.from(text, "utf8");
-    if (buffer.length <= maxBytes) return text;
-    let end = maxBytes;
-    // Back off any continuation byte so the cut lands on a character boundary.
-    while (end > 0 && ((buffer[end] ?? 0) & 0xc0) === 0x80) end -= 1;
-    return `${buffer.subarray(0, end).toString("utf8")}\n\n[Output truncated: ${buffer.length - end} bytes omitted.]`;
+/** The report the cap hid, so the model can `read` it instead of losing it; the temp dir is where pi keeps its own tool output. */
+function saveFullOutput(text: string): string {
+    const path = join(tmpdir(), `pi-delegate-report-${randomBytes(8).toString("hex")}.txt`);
+    // `wx` never writes through a link someone else placed at the path, and 0600 keeps a report private.
+    writeFileSync(path, text, { mode: 0o600, flag: "wx" });
+    return path;
+}
+
+/** Caps text at pi's limits, keeping the head; with `saveFull`, the whole text goes to a temp file named in the note. */
+function capText(text: string, saveFull: boolean): { text: string; note?: string } {
+    const cut = truncateHead(text, { maxLines: DEFAULT_MAX_LINES, maxBytes: DEFAULT_MAX_BYTES });
+    if (!cut.truncated) return { text };
+    let note = `Output truncated: ${cut.outputLines} of ${cut.totalLines} lines (${formatSize(cut.outputBytes)} of ${formatSize(cut.totalBytes)}).`;
+    if (saveFull) {
+        try {
+            note += ` Full output saved to: ${saveFullOutput(text)}`;
+        } catch (error) {
+            note += ` Could not save the full output: ${(error as Error).message}`;
+        }
+    }
+    return { text: cut.content, note: `[${note}]` };
+}
+
+/** Caps child output; a delegate leads its report with the summary, so the head is what to keep. */
+export function limitOutput(text: string): string {
+    const { text: head, note } = capText(text, true);
+    return note ? `${head}\n\n${note}` : head;
 }
 
 /** Caps a diff for storage, keeping the truncation note out of the patch so diff renderers never parse it. */
 export function capDiff(text: string): { diff: string; note?: string } {
-    const capped = limitOutput(text);
-    if (capped === text) return { diff: text };
-    const at = capped.lastIndexOf("\n\n[Output truncated: ");
-    return { diff: capped.slice(0, at), note: capped.slice(at + 2) };
+    const { text: diff, note } = capText(text, false);
+    return note ? { diff, note } : { diff };
 }
 
 export function textParts(content: unknown): string[] {

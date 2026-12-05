@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync, rmSync } from "node:fs";
 import { afterAll, describe, it } from "vitest";
-import { renderDiff } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_MAX_BYTES, renderDiff } from "@earendil-works/pi-coding-agent";
 import {
     appendOutput,
     capDiff,
@@ -290,37 +291,34 @@ describe("limitOutput", () => {
         assert.equal(limitOutput("ok"), "ok");
     });
 
-    it("truncates at the byte cap and says how much it dropped", () => {
-        assert.equal(
-            limitOutput("x".repeat(2000), 1000),
-            "x".repeat(1000) + "\n\n[Output truncated: 1000 bytes omitted.]",
-        );
-    });
-
-    // A cut inside a multi-byte character backs off to the boundary instead of emitting U+FFFD.
-    it("backs off to a UTF-8 boundary", () => {
-        const longCjk = limitOutput("あ".repeat(40000), 1000).split("\n\n")[0]!;
-        assert.ok(/^あ+$/.test(longCjk));
-        assert.equal(Buffer.byteLength(longCjk, "utf8"), 999);
-    });
-
-    // A 4-byte astral character must not be cut into a lone surrogate.
-    it("never emits a lone surrogate", () => {
-        const longEmoji = limitOutput("🙂".repeat(1000), 1000).split("\n\n")[0]!;
-        assert.ok(/^[\u{1F642}]+$/u.test(longEmoji));
-        assert.equal(Array.from(longEmoji).length, 250);
+    // The cut lands on a line boundary, so no multi-byte character is split.
+    it("keeps the head up to pi's limits and saves the rest to a file it names", () => {
+        const full = Array.from({ length: 900 }, (_, index) => `line ${index} ${"あ".repeat(20)}`).join("\n");
+        assert.ok(Buffer.byteLength(full, "utf8") > DEFAULT_MAX_BYTES);
+        const capped = limitOutput(full);
+        const [head, notice] = capped.split("\n\n[Output truncated: ");
+        assert.ok(full.startsWith(head!) && head!.length > 0);
+        assert.match(notice!, /^\d+ of 900 lines \(\d+\.\dKB of \d+\.\dKB\)\. Full output saved to: .+]$/);
+        const path = /Full output saved to: (.+)]$/.exec(notice!)![1]!;
+        try {
+            assert.equal(readFileSync(path, "utf8"), full);
+        } finally {
+            rmSync(path);
+        }
     });
 });
 
 describe("capDiff", () => {
-    // The 50 KiB cap keeps the truncation marker out of the patch a diff renderer parses.
+    // The cap keeps the truncation marker out of the patch a diff renderer parses.
     it("caps a huge patch and reports it outside the diff", () => {
-        const bigPatch = `diff --git a/big b/big\n--- a/big\n+++ b/big\n@@ -1,1 +1,2 @@\n a\n+${"x".repeat(60 * 1024)}\n`;
+        const bigPatch =
+            `diff --git a/big b/big\n--- a/big\n+++ b/big\n@@ -1,1 +1,2 @@\n a\n+${"x".repeat(400)}\n`.repeat(400);
         const cappedDiff = capDiff(bigPatch);
         assert.ok(cappedDiff.diff.length < bigPatch.length);
         assert.doesNotMatch(cappedDiff.diff, /Output truncated/);
         assert.match(cappedDiff.note!, /Output truncated/);
         assert.doesNotMatch(piDiff(cappedDiff.diff), /Output truncated/);
+        assert.doesNotMatch(cappedDiff.note!, /saved to/);
     });
 });
 

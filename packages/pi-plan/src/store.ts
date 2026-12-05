@@ -9,7 +9,7 @@ import {
     statSync,
     writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 export type PlanStatus = (typeof STATUSES)[number];
 
@@ -43,7 +43,7 @@ export const STATUSES = ["pending", "in_progress", "completed", "cancelled", "bl
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PLANS_IGNORE = ".pi/plans/";
 
-/** Plans live at <repoRoot>/.pi/plans, beside pi-delegate's .pi/worktrees; outside git, the session cwd is the root. */
+/** The git toplevel; outside git, the session cwd. */
 export function repoRoot(cwd: string): string {
     try {
         return (
@@ -59,7 +59,14 @@ export function repoRoot(cwd: string): string {
 }
 
 export function plansDir(root: string): string {
-    return join(root, ".pi", "plans");
+    return join(plansRoot(root), ".pi", "plans");
+}
+
+/** Plans live at <root>/.pi/plans; a pi-delegate clone at <main>/.pi/worktrees/<id> uses the main tree's. */
+function plansRoot(root: string): string {
+    const worktrees = dirname(root);
+    const pi = dirname(worktrees);
+    return basename(worktrees) === "worktrees" && basename(pi) === ".pi" ? dirname(pi) : root;
 }
 
 function planPath(root: string, id: string): string {
@@ -153,6 +160,8 @@ export function listPlans(root: string): PlanList {
 
 /** Adds .pi/plans/ to the repo's info/exclude once, the way pi-delegate hides .pi/worktrees. */
 export function excludePlans(root: string): void {
+    // A worktree clone's plans live in the main tree, so that tree's .git gets the entry.
+    root = plansRoot(root);
     try {
         const file = resolve(
             root,

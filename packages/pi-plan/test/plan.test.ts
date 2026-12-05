@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -363,6 +364,33 @@ describe("plan_get", () => {
 
         await assert.rejects(call(setup_, "plan_get", { plan: "foo", task: "t9" }), /no task t9/);
         await assert.rejects(call(setup_, "plan_get", { plan: "missing" }), /No plan missing/);
+    });
+});
+
+describe("plans directory", () => {
+    it("reads a worktree clone's plans from its ancestor, writing none in the clone", async () => {
+        const main = project();
+        execFileSync("git", ["init", "-q"], { cwd: main });
+        await create(setup(main));
+
+        const clone = join(main, ".pi", "worktrees", "x");
+        mkdirSync(clone, { recursive: true });
+        execFileSync("git", ["init", "-q"], { cwd: clone });
+        const subagent = setup(clone);
+
+        const brief = await call(subagent, "plan_get", { plan: "foo", task: "t2" });
+        assert.match(text(brief), /## Task t2 \[pending\]: wire the tool/);
+        assert.equal(existsSync(join(clone, ".pi", "plans")), false, "the clone gets no plans dir of its own");
+    });
+
+    it("keeps plans under its own root outside a worktree clone", async () => {
+        const root = project();
+        execFileSync("git", ["init", "-q"], { cwd: root });
+
+        await call(setup(root), "plan", plan);
+
+        assert.equal(existsSync(join(root, ".pi", "plans", "foo.json")), true);
+        assert.match(readFileSync(join(root, ".git", "info", "exclude"), "utf8"), /\.pi\/plans\//);
     });
 });
 

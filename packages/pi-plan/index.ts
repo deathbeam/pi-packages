@@ -64,13 +64,12 @@ export default function (pi: ExtensionAPI) {
         description:
             "Write a plan for multi-step work to .pi/plans/<id>.json with the goal and the detail a cold reader needs, then add tasks with plan_task.",
         promptSnippet:
-            "Create a plan for multi-step work. Write its goal and detail, then one plan_task per verifiable step.",
+            "Create a plan for multi-step work. Write its goal and detail, then add every verifiable step as its own plan_task call, all in one message.",
         promptGuidelines: [
-            "When another agent works a plan task, open its brief with the unchanged `plan_get` output for that plan and task, then add the plan context the task needs (constraints, design decisions, out of scope); that output holds only the plan title and the one task.",
+            "When another agent works a plan task, give it the plan and task ids and have it read the task with `plan_get` (add the tool if it lacks it), then add the plan context the task needs (constraints, design decisions, out of scope).",
             "When another agent finishes a plan task, record its result with `plan_update` yourself; a second writer would overwrite plan state.",
-            "`plan_update` a task to `in_progress` when work starts, to `completed` only after its goal's check passed and with the result in the note (for example `npm test -- packages/x: 42 passed`), to `blocked` with what remains while its outcome is unproven, and to `cancelled` with the reason when the task is dropped (the user decided against it, or another task superseded it).",
+            "`plan_update` a task to `in_progress` when work starts, to `completed` only after its goal's check passed and with the result in the note (for example `npm test -- packages/x: 42 passed`), to `blocked` while its outcome is unproven, and to `cancelled` when it is dropped (the user decided against it, or another task superseded it).",
             "When a plan's last task is `completed` or `cancelled`, run the plan `goal`'s check and record the result as a plan note.",
-            'When the user refers to a plan by a loose name ("continue the npc draft"), run `plan_list`, then `plan_get` with the matching `plan` id.',
         ],
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id in kebab-case, for example my-plan." }),

@@ -108,9 +108,9 @@ describe("registration", () => {
         assert.match(delegate.description, /follow up on or redirect an existing job, see delegate_steer/);
         const guidelines = delegate.promptGuidelines.join("\n");
         assert.match(guidelines, /You are the orchestrator/);
-        assert.match(guidelines, /While delegates run, stay outside their scopes/);
-        assert.match(guidelines, /required delegate report before claiming the task is done/);
-        assert.match(guidelines, /call any tool solely to wait/);
+        assert.match(guidelines, /stay outside running delegates' scopes/);
+        assert.match(guidelines, /read every required report/);
+        assert.match(guidelines, /end your turn with a brief waiting status/);
     });
 
     it("makes the model pass the matching skills to the delegate", () => {

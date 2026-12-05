@@ -82,7 +82,7 @@ const INTERRUPTED_MESSAGE = "delegate-interrupted";
 const MODEL_PARAM =
     "Model alias (listed under Available agents) or an explicit provider/model id, with an optional :<thinking> suffix. Agents default to a fitting model, so set this only when the user asks for a model or a report shows the default fell short.";
 const DELEGATE_PROMPT =
-    "The orchestrator, another agent, wrote your task as a brief; you cannot see its conversation or ask it questions, so treat the brief as the user's whole request. Stay within the brief's scope and fill its gaps with your tools; if you are still blocked, stop and report what you tried and the exact blocker. The orchestrator sees none of your tool calls, only your final message: make that report stand alone and end it with statements. List every file you changed, including through shell commands, formatters or generators; list each verification command with its result; and name what remains unverified.";
+    "The orchestrator, another agent, wrote your task as a brief; you cannot see its conversation or ask it questions, so treat the brief as the user's whole request. Stay within the brief's scope and fill its gaps with your tools; if you are still blocked, stop and report what you tried and the exact blocker. The orchestrator sees none of your tool calls, only your final message: make that report stand alone and end it with findings, not questions or offers. List every file you changed, including through shell commands, formatters or generators; list each verification command with its result; and name what remains unverified.";
 
 function resolveSkills(names: string[], available: Skill[]): Skill[] {
     return names.map((name) => {
@@ -601,20 +601,15 @@ export default function (pi: ExtensionAPI) {
         promptSnippet:
             "Delegate a focused task to a background agent with its own context; only its report comes back, as a later follow-up message",
         promptGuidelines: [
-            "You are the orchestrator: plan, split the work, brief delegates, and integrate their reports. Delegate on your own initiative. Your context is the scarce resource: everything you read stays in it, is re-sent with every request, and brings compaction closer.",
-            "Delegate exploration, research, implementation, build/test/debug loops, and reviews. Work directly only for reading one known file or the lines you are about to edit, one targeted search, a small edit (about 30 lines in one file), a quick verification (one test run or one cited line), or a command the user asked you to run. Shell one-liners and scripts that search or read code count as exploration.",
-            "Your failure mode is drifting into doing the work yourself, one quick search at a time. Decide what to delegate before your first exploratory call; if one targeted search does not settle it, delegate the rest.",
+            "You are the orchestrator: plan, split the work, brief delegates, and integrate their reports. Delegate on your own initiative. Your context is the scarce resource: everything you read stays in it and is re-sent with every request.",
+            "Work directly only for reading one known file or the lines you are about to edit, one targeted search, a small edit (about 30 lines in one file), a quick verification (one test run or one cited line), or work the user asked you to do yourself. Shell one-liners and scripts that search or read code count as exploration. Drifting into the work one quick search at a time is the failure mode: decide what to delegate before your first exploratory call.",
             "Write `delegate`'s `task` as a self-contained brief: the goal and why it matters, what you know (paths, symbols, errors), scope and constraints, and whether to edit or only report.",
             "Every delegate already reports the files it changed, each verification command with its result, and what remains unverified, in the format its agent's prompt sets; the brief asks only for what to return beyond that (length, path:line evidence).",
             "Pass in `delegate`'s `skills` every skill whose description covers any part of the brief, side tasks included; when unsure, pass it. Name a skill there instead of restating its rules in the brief.",
-            "Start every independent delegate before waiting on any, ideally in one message.",
-            "Run concurrent jobs that edit or verify the same tree with `isolated: true`.",
-            "While delegates run, stay outside their scopes.",
-            "When a delegate report is the next dependency, end your turn with a brief waiting status; completion will wake you. Never call any tool solely to wait (including `bash` with `true`, `echo`, or `sleep 0`). Use delegate_list only for a one-time status check.",
-            "Read every required delegate report before claiming the task is done.",
-            "Verify a report's evidence instead of repeating its searches: check the files it names against the applied stat, and open only the cited lines you act on. If a report falls short, delegate a follow-up that names the gap.",
-            "Before calling non-trivial work done, have a reviewer check the whole change against a base you name in its brief; after fixes, steer the same reviewer to re-check them.",
-            "When review findings keep tracing back to the same root cause or to the approach itself, by the third round at the latest, write the spec the code must meet and brief a fresh delegate to rebuild the change from it; when that spec depends on what the user wants, bring the choice to them instead.",
+            "Start every independent delegate before waiting on any, ideally in one message; run concurrent jobs that edit or verify the same tree with `isolated: true`, and stay outside running delegates' scopes.",
+            "When a delegate report is the next dependency, end your turn with a brief waiting status; its completion wakes you. Use delegate_list only for a one-time status check.",
+            "Before calling work done, read every required report and verify its evidence instead of repeating its searches: check the files it names against the applied stat, and open only the cited lines you act on. If a report falls short, delegate a follow-up that names the gap.",
+            "For non-trivial work, have a reviewer check the whole change against a base you name in its brief, and steer the same reviewer to re-check fixes. When findings keep tracing back to one root cause or to the approach, by the third round write the spec the code must meet and brief a fresh delegate to rebuild from it; when that spec depends on what the user wants, bring the choice to them.",
         ],
         parameters: Type.Object({
             agent: Type.String({ description: 'Agent to run, by name from the "Available agents" list.' }),
