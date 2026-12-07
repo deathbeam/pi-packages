@@ -151,20 +151,20 @@ async function resolveModel(ctx: ExtensionContext, value: string) {
     };
 }
 
-/** A tool whose model is unset can only fail, so it is kept out of the model's tool list; configured ones keep the user's own tool choices. */
-function deactivateUnconfigured(pi: ExtensionAPI): void {
+// pi.getSettings() is an action method, so the tools register inactive and the first session_start activates the configured ones.
+function activateConfigured(pi: ExtensionAPI): void {
     const settings = mediaSettings(pi.getSettings());
-    const unconfigured = [
-        ...(settings.generateImage ? [] : ["image_generate"]),
-        ...(settings.generateSpeech ? [] : ["speech_generate"]),
+    const configured = [
+        ...(settings.generateImage ? ["image_generate"] : []),
+        ...(settings.generateSpeech ? ["speech_generate"] : []),
     ];
-    if (unconfigured.length > 0) pi.setActiveTools(pi.getActiveTools().filter((name) => !unconfigured.includes(name)));
+    pi.setActiveTools([...new Set([...pi.getActiveTools(), ...configured])]);
 }
 
 export default function (pi: ExtensionAPI) {
     pi.on("session_start", () => {
         warnedNotVision = false;
-        deactivateUnconfigured(pi);
+        activateConfigured(pi);
     });
 
     pi.on("context", async (event, ctx) => {
@@ -234,7 +234,7 @@ export default function (pi: ExtensionAPI) {
 
     pi.registerTool({
         name: "image_generate",
-        defaultActive: Boolean(mediaSettings(pi.getSettings()).generateImage),
+        defaultActive: false,
         label: "Image generate",
         description:
             "Generate images from a text prompt, or edit input images. Input images are file paths inside the working " +
@@ -335,7 +335,7 @@ export default function (pi: ExtensionAPI) {
 
     pi.registerTool({
         name: "speech_generate",
-        defaultActive: Boolean(mediaSettings(pi.getSettings()).generateSpeech),
+        defaultActive: false,
         label: "Speech generate",
         description: "Turn text into an audio file with the configured speech model. Returns the saved path.",
         promptSnippet: "Turn text into a speech audio file",

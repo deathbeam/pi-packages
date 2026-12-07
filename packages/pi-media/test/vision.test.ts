@@ -266,23 +266,22 @@ describe("vision handoff", () => {
 });
 
 describe("tool activation", () => {
-    beforeEach(() => activeTools.splice(0, activeTools.length, "read", "image_generate", "speech_generate"));
+    beforeEach(() => activeTools.splice(0, activeTools.length, "read"));
 
-    it("drops the tools whose model is not configured on session start", () => {
-        setMedia({ generateImage: "inferhub/cx/gpt-image-2-codex" });
+    it("activates only the tools whose model is configured on session start", () => {
+        setMedia({ generateImage: "openai/gpt-image-2.5-flare" });
         handlers.session_start({}, visionCtx());
         assert.deepEqual(activeTools, ["read", "image_generate"]);
     });
 
-    it("keeps the user's tool list when both models are configured", () => {
-        setMedia({ generateImage: "a/b", generateSpeech: "c/d" });
-        activeTools.splice(0, activeTools.length, "read");
+    it("activates both and adds neither twice", () => {
+        setMedia({ generateImage: "a/b", generateSpeech: "mistral/voxtral-mini-tts-3-0" });
         handlers.session_start({}, visionCtx());
-        assert.deepEqual(activeTools, ["read"]);
+        handlers.session_start({}, visionCtx());
+        assert.deepEqual(activeTools, ["read", "image_generate", "speech_generate"]);
     });
 
-    it("registers each tool inactive until its model is configured", () => {
-        // Registration ran at load with an empty media object, so both started inactive.
+    it("registers both tools inactive, since settings are unreadable during extension load", () => {
         assert.equal(tools.image_generate.defaultActive, false);
         assert.equal(tools.speech_generate.defaultActive, false);
     });
