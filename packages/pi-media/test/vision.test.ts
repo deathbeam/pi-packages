@@ -8,11 +8,14 @@ const handlers: Record<string, any> = {};
 const tools: Record<string, any> = {};
 const notifications: { message: string; type?: string }[] = [];
 const described: { model: any; context: any; options: any }[] = [];
+const activeTools = ["read", "image_generate", "speech_generate"];
 
 index({
     on: (event: string, handler: unknown) => (handlers[event] = handler),
     registerTool: (tool: any) => (tools[tool.name] = tool),
     getSettings,
+    getActiveTools: () => [...activeTools],
+    setActiveTools: (names: string[]) => activeTools.splice(0, activeTools.length, ...names),
 } as any);
 const context = handlers.context;
 
@@ -259,5 +262,28 @@ describe("vision handoff", () => {
         assert.deepEqual(notifications, [
             { message: "Describing an image with anthropic/v failed: 400 image_url is unsupported", type: "error" },
         ]);
+    });
+});
+
+describe("tool activation", () => {
+    beforeEach(() => activeTools.splice(0, activeTools.length, "read", "image_generate", "speech_generate"));
+
+    it("drops the tools whose model is not configured on session start", () => {
+        setMedia({ generateImage: "inferhub/cx/gpt-image-2-codex" });
+        handlers.session_start({}, visionCtx());
+        assert.deepEqual(activeTools, ["read", "image_generate"]);
+    });
+
+    it("keeps the user's tool list when both models are configured", () => {
+        setMedia({ generateImage: "a/b", generateSpeech: "c/d" });
+        activeTools.splice(0, activeTools.length, "read");
+        handlers.session_start({}, visionCtx());
+        assert.deepEqual(activeTools, ["read"]);
+    });
+
+    it("registers each tool inactive until its model is configured", () => {
+        // Registration ran at load with an empty media object, so both started inactive.
+        assert.equal(tools.image_generate.defaultActive, false);
+        assert.equal(tools.speech_generate.defaultActive, false);
     });
 });

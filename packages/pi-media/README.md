@@ -19,8 +19,8 @@ Optional `media` settings live in `~/.pi/agent/settings.json` or `.pi/settings.j
 {
     "media": {
         "vision": "anthropic/claude-haiku-4-5",
-        "generateImage": "inferhub/cb/gemini-3.0-pro-image",
-        "generateSpeech": "openai/tts-1",
+        "generateImage": "openai/gpt-image-2.5-flare",
+        "generateSpeech": "mistral/voxtral-mini-tts-3-0",
         "outputDir": ".pi/media"
     }
 }
@@ -28,9 +28,9 @@ Optional `media` settings live in `~/.pi/agent/settings.json` or `.pi/settings.j
 
 - `vision` is the `provider/model-id` used to describe images when the current model cannot see them. Images stay
   undescribed when unset.
-- `generateImage` is the `provider/model-id` used by `image_generate`. The tool fails when unset.
-- `generateSpeech` is the `provider/model-id` used by `speech_generate`. Works with OpenAI-compatible endpoints
-  (OpenAI, LiteLLM, Kokoro, speaches, OpenRouter) and with `mistral`. The tool fails when unset.
+- `generateImage` is the `provider/model-id` used by `image_generate`. The tool is available only when set.
+- `generateSpeech` is the `provider/model-id` used by `speech_generate`: any provider serving the OpenAI speech
+  API (OpenAI, LiteLLM, Kokoro, speaches, OpenRouter), or `mistral`. The tool is available only when set.
 - `outputDir` is where generated files are saved. Defaults to `.pi/media`.
 
 ## Tools
@@ -40,7 +40,7 @@ Optional `media` settings live in `~/.pi/agent/settings.json` or `.pi/settings.j
 | `image_generate`  | Generates images from a prompt, or edits them | `prompt`, `image[]` (input files), `size`, `path`                            |
 | `speech_generate` | Reads text aloud into an audio file           | `input`, `voice`, `format` (mp3, wav, opus, flac, aac, pcm), `speed`, `path` |
 
-Both write to a generated name under `outputDir` unless `path` names a file inside the working directory.
+Files land under `outputDir` unless `path` names a file inside the working directory.
 
 ## Development
 
