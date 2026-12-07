@@ -1,13 +1,13 @@
 {
-  "name": "@deathbeam/pi-images",
-  "version": "0.0.16",
-  "description": "Minimal extension for image descriptions for vision-less models and an image generation tool for Pi",
+  "name": "@deathbeam/pi-media",
+  "version": "0.1.0",
+  "description": "Image descriptions for vision-less models, plus image and speech generation tools for Pi",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/deathbeam/pi-packages.git",
-    "directory": "packages/pi-images"
+    "directory": "packages/pi-media"
   },
   "keywords": [
     "pi-package",

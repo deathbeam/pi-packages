@@ -5,9 +5,9 @@
 - [@deathbeam/pi-context](packages/pi-context) - Smaller context: RTK command rewriting, stale tool-result pruning, and a separate compaction model.
 - [@deathbeam/pi-delegate](packages/pi-delegate) - Run background subagents and apply their changes.
 - [@deathbeam/pi-hashline](packages/pi-hashline) - Hash-anchored read, edit, and grep.
-- [@deathbeam/pi-images](packages/pi-images) - Image descriptions for vision-less models, plus an image generation tool.
 - [@deathbeam/pi-inferhub](packages/pi-inferhub) - InferHub provider with a live model catalog.
 - [@deathbeam/pi-keenable](packages/pi-keenable) - Web search and fetch through the Keenable API.
+- [@deathbeam/pi-media](packages/pi-media) - Image descriptions for vision-less models, plus image and speech generation tools.
 - [@deathbeam/pi-mistral](packages/pi-mistral) - Mistral models through the built-in `mistral` provider.
 - [@deathbeam/pi-opencode](packages/pi-opencode) - OpenCode models through the built-in `opencode` provider.
 - [@deathbeam/pi-plan](packages/pi-plan) - Structured plans with tasks, dependencies and a full-screen `/plan` inspector.

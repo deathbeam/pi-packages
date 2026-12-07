@@ -3,16 +3,16 @@ import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { afterAll, describe, it } from "vitest";
-import { cleanupTempDirs, getSettings, setImages, tempDir } from "./helpers.ts";
+import { cleanupTempDirs, getSettings, setMedia, tempDir } from "./helpers.ts";
 import index, { hardBreaks } from "../index.ts";
 
-const project = tempDir("pi-images-project-");
+const project = tempDir("pi-media-project-");
 const tools: Record<string, any> = {};
 const theme: any = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
 const longPrompt = ["START", ...Array(10).fill("a very detailed prompt"), "END"].join("\n");
 
 index({ on: () => {}, registerTool: (tool: any) => (tools[tool.name] = tool), getSettings } as any);
-setImages({ generate: "inferhub/cb/gemini-3.0-pro-image" });
+setMedia({ generateImage: "inferhub/cb/gemini-3.0-pro-image" });
 initTheme("dark");
 
 function render(prompt: string, { expanded = false, width = 80 } = {}): string[] {

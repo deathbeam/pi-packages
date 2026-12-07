@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { imagesSettings } from "../index.ts";
+import { mediaSettings } from "../index.ts";
 import { splitModel } from "../src/generate.ts";
 
 describe("splitModel", () => {
@@ -22,27 +22,28 @@ describe("splitModel", () => {
     });
 });
 
-describe("imagesSettings", () => {
+describe("mediaSettings", () => {
     // pi merges the global and project settings files, so a project key already overrode its global one.
     it("reads the merged settings pi hands over", () => {
-        assert.deepEqual(imagesSettings({ images: { vision: "anthropic/v", outputDir: "g" } }), {
+        assert.deepEqual(mediaSettings({ media: { vision: "anthropic/v", outputDir: "g" } }), {
             vision: "anthropic/v",
             outputDir: "g",
         });
-        assert.deepEqual(imagesSettings({ images: { vision: "c/d", generate: "inferhub/g", outputDir: "out" } }), {
-            vision: "c/d",
-            generate: "inferhub/g",
-            outputDir: "out",
-        });
+        assert.deepEqual(
+            mediaSettings({
+                media: { vision: "c/d", generateImage: "inferhub/g", generateSpeech: "openai/tts-1", outputDir: "out" },
+            }),
+            { vision: "c/d", generateImage: "inferhub/g", generateSpeech: "openai/tts-1", outputDir: "out" },
+        );
     });
 
     it("ignores non-string and empty settings", () => {
-        assert.deepEqual(imagesSettings({ images: { vision: 1, generate: null, outputDir: "" } }), {});
-        assert.deepEqual(imagesSettings({ images: {} }), {});
+        assert.deepEqual(mediaSettings({ media: { vision: 1, generateImage: null, outputDir: "" } }), {});
+        assert.deepEqual(mediaSettings({ media: {} }), {});
     });
 
-    it("returns nothing without an images object", () => {
-        assert.deepEqual(imagesSettings({}), {});
-        assert.deepEqual(imagesSettings({ images: "vision" }), {});
+    it("returns nothing without a media object", () => {
+        assert.deepEqual(mediaSettings({}), {});
+        assert.deepEqual(mediaSettings({ media: "vision" }), {});
     });
 });

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const dirs: string[] = [];
-let images: unknown = {};
+let media: unknown = {};
 
 /** Temp dir that cleanupTempDirs() removes. */
 export function tempDir(prefix: string): string {
@@ -16,11 +16,11 @@ export function cleanupTempDirs(): void {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 }
 
-/** The `images` settings the stubbed pi.getSettings() returns, as pi merged them from global and project. */
-export function setImages(next: unknown): void {
-    images = next;
+/** The `media` settings the stubbed pi.getSettings() returns, as pi merged them from global and project. */
+export function setMedia(next: unknown): void {
+    media = next;
 }
 
-export function getSettings(): { images: unknown } {
-    return { images };
+export function getSettings(): { media: unknown } {
+    return { media };
 }

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, it, vi } from "vitest";
-import { cleanupTempDirs, getSettings, setImages, tempDir } from "./helpers.ts";
+import { cleanupTempDirs, getSettings, setMedia, tempDir } from "./helpers.ts";
 import index from "../index.ts";
-import { saveImages } from "../src/generate.ts";
+import { saveMedia } from "../src/generate.ts";
 
-const project = tempDir("pi-images-project-");
+const project = tempDir("pi-media-project-");
 const tools: Record<string, any> = {};
 const realFetch = globalThis.fetch;
 let requests: { url: string; init: any }[] = [];
@@ -34,9 +34,9 @@ const openrouterModel = {
     baseUrl: "https://openrouter.ai/api",
 };
 
-const openaiSettings = { generate: "inferhub/cb/gemini-3.0-pro-image", outputDir: "out" };
-const googleSettings = { generate: "google/gemini-3.0-pro-image", outputDir: "out" };
-const openrouterSettings = { generate: "openrouter/google/gemini-2.5-flash-image", outputDir: "out" };
+const openaiSettings = { generateImage: "inferhub/cb/gemini-3.0-pro-image", outputDir: "out" };
+const googleSettings = { generateImage: "google/gemini-3.0-pro-image", outputDir: "out" };
+const openrouterSettings = { generateImage: "openrouter/google/gemini-2.5-flash-image", outputDir: "out" };
 
 function modelRegistry(model: any, headers: Record<string, string> = {}) {
     return {
@@ -64,7 +64,7 @@ function stubFetch(...responses: any[]) {
     }) as any;
 }
 
-async function generate(params: any, responses: any[] = [], ctx: any = context(), signal?: AbortSignal) {
+async function generateImage(params: any, responses: any[] = [], ctx: any = context(), signal?: AbortSignal) {
     stubFetch(...responses);
     return tools.image_generate.execute("tool-1", params, signal, undefined, ctx);
 }
@@ -75,7 +75,7 @@ function lastRequest() {
 
 index({ on: () => {}, registerTool: (tool: any) => (tools[tool.name] = tool), getSettings } as any);
 
-beforeEach(() => setImages(openaiSettings));
+beforeEach(() => setMedia(openaiSettings));
 
 afterEach(() => {
     globalThis.fetch = realFetch;
@@ -86,7 +86,11 @@ afterAll(cleanupTempDirs);
 describe("image_generate", () => {
     it("sends the configured model, prompt, size and headers", async () => {
         const ctx = context(openaiModel, modelRegistry(openaiModel, { "x-extra": "yes" }));
-        const result = await generate({ prompt: "a cat", size: "1024x1024" }, [{ data: [{ b64_json: pngB64 }] }], ctx);
+        const result = await generateImage(
+            { prompt: "a cat", size: "1024x1024" },
+            [{ data: [{ b64_json: pngB64 }] }],
+            ctx,
+        );
         assert.equal(lastRequest().url, "https://api.inferhub.dev/v1/images/generations");
         assert.equal(lastRequest().init.headers.Authorization, "Bearer secret");
         assert.equal(lastRequest().init.headers["x-extra"], "yes");
@@ -113,14 +117,14 @@ describe("image_generate", () => {
             getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "secret", headers: {} }),
             getRegisteredProviderConfig: () => ({ api: "openai-completions", baseUrl: "https://api.inferhub.dev/v1" }),
         };
-        await generate({ prompt: "a cat" }, [{ data: [{ b64_json: pngB64 }] }], context(openaiModel, registry));
+        await generateImage({ prompt: "a cat" }, [{ data: [{ b64_json: pngB64 }] }], context(openaiModel, registry));
         assert.equal(lastRequest().url, "https://api.inferhub.dev/v1/images/generations");
         assert.equal(JSON.parse(lastRequest().init.body).model, "cb/gemini-3.0-pro-image");
     });
 
     it("downloads a URL result and keeps the response content type", async () => {
         const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
-        const result = await generate({ prompt: "a cat" }, [
+        const result = await generateImage({ prompt: "a cat" }, [
             { data: [{ url: "https://cdn.example/img" }] },
             () => new Response(jpeg, { status: 200, headers: { "content-type": "image/jpeg" } }),
         ]);
@@ -131,7 +135,7 @@ describe("image_generate", () => {
 
     it("posts input images to the edits endpoint as multipart fields", async () => {
         writeFileSync(join(project, "in.png"), png);
-        await generate({ prompt: "make it red", image: ["in.png"] }, [{ data: [{ b64_json: pngB64 }] }]);
+        await generateImage({ prompt: "make it red", image: ["in.png"] }, [{ data: [{ b64_json: pngB64 }] }]);
         const body = lastRequest().init.body;
         assert.equal(lastRequest().url, "https://api.inferhub.dev/v1/images/edits");
         assert.ok(body instanceof FormData);
@@ -144,13 +148,13 @@ describe("image_generate", () => {
 
     it("forwards the abort signal to the provider", async () => {
         const controller = new AbortController();
-        await generate({ prompt: "a cat" }, [{ data: [{ b64_json: pngB64 }] }], context(), controller.signal);
+        await generateImage({ prompt: "a cat" }, [{ data: [{ b64_json: pngB64 }] }], context(), controller.signal);
         assert.equal(lastRequest().init.signal, controller.signal);
     });
 
     it("propagates provider error bodies", async () => {
         await assert.rejects(
-            generate({ prompt: "x" }, [() => new Response('{"error":"bad model"}', { status: 400 })]),
+            generateImage({ prompt: "x" }, [() => new Response('{"error":"bad model"}', { status: 400 })]),
             /400.*bad model/s,
         );
     });
@@ -161,25 +165,25 @@ describe("image_generate", () => {
             getApiKeyAndHeaders: async () => ({ ok: false, error: "no credential for inferhub" }),
             getRegisteredProviderConfig: () => undefined,
         };
-        await assert.rejects(generate({ prompt: "x" }, [], context(openaiModel, registry)), /no credential/);
+        await assert.rejects(generateImage({ prompt: "x" }, [], context(openaiModel, registry)), /no credential/);
     });
 
     it("fails for a provider pi does not know", async () => {
         await assert.rejects(
-            generate({ prompt: "x" }, [], context({ provider: "other", id: "m", api: "a", baseUrl: "b" })),
+            generateImage({ prompt: "x" }, [], context({ provider: "other", id: "m", api: "a", baseUrl: "b" })),
             /not known to pi/,
         );
     });
 
-    it("asks for images.generate when it is unset", async () => {
-        setImages({});
-        await assert.rejects(generate({ prompt: "x" }), /images\.generate/);
+    it("asks for media.generateImage when it is unset", async () => {
+        setMedia({});
+        await assert.rejects(generateImage({ prompt: "x" }), /media\.generateImage/);
     });
 
     it("fills the Google generateContent request with x-goog-api-key", async () => {
-        setImages(googleSettings);
+        setMedia(googleSettings);
         writeFileSync(join(project, "in.png"), png);
-        await generate(
+        await generateImage(
             { prompt: "a cat", image: ["in.png"] },
             [{ candidates: [{ content: { parts: [{ inlineData: { data: pngB64, mimeType: "image/png" } }] } }] }],
             context(googleModel),
@@ -202,8 +206,8 @@ describe("image_generate", () => {
     });
 
     it("reads Google's snake_case inline_data response", async () => {
-        setImages(googleSettings);
-        const result = await generate(
+        setMedia(googleSettings);
+        const result = await generateImage(
             { prompt: "a cat" },
             [{ candidates: [{ content: { parts: [{ inline_data: { data: pngB64, mime_type: "image/png" } }] } }] }],
             context(googleModel),
@@ -212,9 +216,9 @@ describe("image_generate", () => {
     });
 
     it("posts OpenRouter requests to chat completions with modalities", async () => {
-        setImages(openrouterSettings);
+        setMedia(openrouterSettings);
         writeFileSync(join(project, "in.png"), png);
-        await generate(
+        await generateImage(
             { prompt: "a cat", image: ["in.png"] },
             [{ choices: [{ message: { images: [{ image_url: { url: `data:image/png;base64,${pngB64}` } }] } }] }],
             context(openrouterModel),
@@ -237,26 +241,28 @@ describe("image_generate", () => {
     });
 
     it("fails when the provider returns no image data", async () => {
-        await assert.rejects(generate({ prompt: "x" }, [{ data: [] }]), /no images/);
-        setImages(googleSettings);
-        await assert.rejects(generate({ prompt: "x" }, [{ candidates: [] }], context(googleModel)), /no image data/);
+        await assert.rejects(generateImage({ prompt: "x" }, [{ data: [] }]), /no images/);
+        setMedia(googleSettings);
+        await assert.rejects(
+            generateImage({ prompt: "x" }, [{ candidates: [] }], context(googleModel)),
+            /no image data/,
+        );
     });
 
     it('drops null and "null" optional params', async () => {
-        await generate({ prompt: "a cat", image: null, size: null }, [{ data: [{ b64_json: pngB64 }] }]);
+        await generateImage({ prompt: "a cat", image: null, size: null }, [{ data: [{ b64_json: pngB64 }] }]);
         assert.deepEqual(JSON.parse(lastRequest().init.body), {
             model: "cb/gemini-3.0-pro-image",
             prompt: "a cat",
             n: 1,
         });
-        await generate({ prompt: "a cat", image: "null", size: "null" }, [{ data: [{ b64_json: pngB64 }] }]);
+        await generateImage({ prompt: "a cat", image: "null", size: "null" }, [{ data: [{ b64_json: pngB64 }] }]);
         assert.deepEqual(JSON.parse(lastRequest().init.body), {
             model: "cb/gemini-3.0-pro-image",
             prompt: "a cat",
             n: 1,
         });
-        // pi coerces a bare "null" for an array param into ["null"] before execute runs.
-        await generate({ prompt: "a cat", image: ["null"] }, [{ data: [{ b64_json: pngB64 }] }]);
+        await generateImage({ prompt: "a cat", image: ["null"] }, [{ data: [{ b64_json: pngB64 }] }]);
         assert.equal(lastRequest().url, "https://api.inferhub.dev/v1/images/generations");
         assert.deepEqual(JSON.parse(lastRequest().init.body), {
             model: "cb/gemini-3.0-pro-image",
@@ -268,48 +274,127 @@ describe("image_generate", () => {
 
 describe("input image trust boundary", () => {
     it("refuses paths outside the working directory", async () => {
-        const outside = join(tmpdir(), `pi-images-outside-${Date.now()}.png`);
+        const outside = join(tmpdir(), `pi-media-outside-${Date.now()}.png`);
         writeFileSync(outside, png);
-        await assert.rejects(generate({ prompt: "x", image: [outside] }), /inside the working directory/);
+        await assert.rejects(generateImage({ prompt: "x", image: [outside] }), /inside the working directory/);
         rmSync(outside);
     });
 
     it("refuses missing and non-image files", async () => {
-        await assert.rejects(generate({ prompt: "x", image: ["missing.png"] }), /not found/);
+        await assert.rejects(generateImage({ prompt: "x", image: ["missing.png"] }), /not found/);
         writeFileSync(join(project, "notes.txt"), "text");
-        await assert.rejects(generate({ prompt: "x", image: ["notes.txt"] }), /must be a png/);
+        await assert.rejects(generateImage({ prompt: "x", image: ["notes.txt"] }), /must be a png/);
     });
 
     it("refuses images over 20 MB before reading them", async () => {
         writeFileSync(join(project, "big.png"), Buffer.alloc(20 * 1024 * 1024 + 1));
-        await assert.rejects(generate({ prompt: "x", image: ["big.png"] }), /larger than 20 MB/);
+        await assert.rejects(generateImage({ prompt: "x", image: ["big.png"] }), /larger than 20 MB/);
     });
 });
 
-describe("saveImages", () => {
+describe("saveMedia", () => {
     it("uses the default output dir and unique file names", () => {
-        const saved = saveImages(project, ".pi/images", [
-            { data: pngB64, mimeType: "image/png" },
-            { data: pngB64, mimeType: "image/jpeg" },
-        ]);
+        const saved = saveMedia(
+            project,
+            ".pi/media",
+            [
+                { data: pngB64, mimeType: "image/png" },
+                { data: pngB64, mimeType: "image/jpeg" },
+            ],
+            "image",
+        );
         assert.equal(saved.length, 2);
         assert.notEqual(saved[0], saved[1]);
-        assert.match(saved[0], /^\.pi\/images\/image-\d+-1-[0-9a-f]{8}\.png$/);
-        assert.match(saved[1], /^\.pi\/images\/image-\d+-2-[0-9a-f]{8}\.jpg$/);
+        assert.match(saved[0], /^\.pi\/media\/image-\d+-1-[0-9a-f]{8}\.png$/);
+        assert.match(saved[1], /^\.pi\/media\/image-\d+-2-[0-9a-f]{8}\.jpg$/);
     });
 
     it("keeps both files when two saves land in the same millisecond", () => {
         const now = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
         try {
-            const first = saveImages(project, ".pi/images", [{ data: pngB64, mimeType: "image/png" }]);
-            const second = saveImages(project, ".pi/images", [
-                { data: Buffer.from([1, 2, 3]).toString("base64"), mimeType: "image/png" },
-            ]);
+            const first = saveMedia(project, ".pi/media", [{ data: pngB64, mimeType: "image/png" }], "image");
+            const second = saveMedia(
+                project,
+                ".pi/media",
+                [{ data: Buffer.from([1, 2, 3]).toString("base64"), mimeType: "audio/mpeg" }],
+                "audio",
+            );
             assert.notEqual(first[0], second[0]);
+            assert.match(second[0], /^\.pi\/media\/audio-\d+-1-[0-9a-f]{8}\.mp3$/);
             assert.deepEqual(readFileSync(join(project, first[0])), png);
             assert.deepEqual(readFileSync(join(project, second[0])), Buffer.from([1, 2, 3]));
         } finally {
             now.mockRestore();
         }
+    });
+});
+
+describe("path output", () => {
+    it("writes to the given path, creating its parent", async () => {
+        const result = await generateImage({ prompt: "a cat", path: "nested/hello.png" }, [
+            { data: [{ b64_json: pngB64 }] },
+        ]);
+        assert.deepEqual(result.details.paths, ["nested/hello.png"]);
+        assert.deepEqual(readFileSync(join(project, "nested/hello.png")), png);
+        assert.deepEqual(result.content[0], { type: "text", text: "![generated image](nested/hello.png)" });
+    });
+
+    it("refuses paths outside the working directory", async () => {
+        const outside = join(tmpdir(), `pi-media-outside-${Date.now()}.png`);
+        const responses = [{ data: [{ b64_json: pngB64 }] }];
+        await assert.rejects(generateImage({ prompt: "x", path: outside }, responses), /inside the working directory/);
+        await assert.rejects(generateImage({ prompt: "x", path: "../escape.png" }, responses), /inside the working/);
+    });
+
+    it("refuses a path whose parent symlinks outside the working directory", async () => {
+        const outside = mkdtempSync(join(tmpdir(), "pi-media-linked-"));
+        symlinkSync(outside, join(project, "link"));
+        try {
+            await assert.rejects(
+                generateImage({ prompt: "x", path: "link/x.png" }, [{ data: [{ b64_json: pngB64 }] }]),
+                /inside the working directory/,
+            );
+            // The check runs before the request, so a rejected path costs nothing.
+            assert.equal(requests.length, 0);
+        } finally {
+            rmSync(join(project, "link"));
+            rmSync(outside, { recursive: true, force: true });
+        }
+    });
+});
+
+describe("speech_generate", () => {
+    const audio = Buffer.from([0x49, 0x44, 0x33]);
+
+    function generateSpeech(params: any) {
+        stubFetch(() => new Response(audio));
+        return tools.speech_generate.execute("tool-1", params, undefined, undefined, context());
+    }
+
+    it("saves the audio under the media output dir", async () => {
+        setMedia({ generateSpeech: "inferhub/tts-1", outputDir: "out" });
+        const result = await generateSpeech({ input: "hi", voice: "null", format: "null" });
+        const saved = result.details.paths[0];
+        assert.match(saved, /^out\/audio-\d+-1-[0-9a-f]{8}\.mp3$/);
+        assert.deepEqual(readFileSync(join(project, saved)), audio);
+        assert.deepEqual(result.content, [{ type: "text", text: `Saved audio: ${saved}` }]);
+        assert.deepEqual(JSON.parse(lastRequest().init.body), {
+            model: "tts-1",
+            input: "hi",
+            voice: "alloy",
+            response_format: "mp3",
+        });
+    });
+
+    it("writes to the given path", async () => {
+        setMedia({ generateSpeech: "inferhub/tts-1" });
+        const result = await generateSpeech({ input: "hi", path: "say/hello.wav" });
+        assert.deepEqual(result.details.paths, ["say/hello.wav"]);
+        assert.deepEqual(readFileSync(join(project, "say/hello.wav")), audio);
+    });
+
+    it("asks for media.generateSpeech when it is unset", async () => {
+        setMedia({ generateImage: "inferhub/cb/gemini-3.0-pro-image" });
+        await assert.rejects(generateSpeech({ input: "hi" }), /media\.generateSpeech/);
     });
 });

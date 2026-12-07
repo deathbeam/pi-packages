@@ -3,11 +3,14 @@ import type { ExtensionAPI, ExtensionContext, KeybindingHints, Theme } from "@ea
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { type Component, Container, Markdown, Spacer, TruncatedText, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { generateImages, imageKey, readInputImage, saveImages, splitModel } from "./src/generate.ts";
+import { checkOutputPath, saveMedia, splitModel, writeMedia } from "./src/generate.ts";
+import { generateImages, imageKey, readInputImage } from "./src/images.ts";
+import { generateSpeech } from "./src/speech.ts";
 
-export type ImagesSettings = {
+export type MediaSettings = {
     vision?: string;
-    generate?: string;
+    generateImage?: string;
+    generateSpeech?: string;
     outputDir?: string;
 };
 
@@ -25,13 +28,14 @@ const VISION_PROMPT = [
 const descriptions = new Map<string, Promise<string>>();
 let warnedNotVision = false;
 
-export function imagesSettings(settings: object): ImagesSettings {
-    const images = (settings as { images?: unknown }).images;
-    if (!images || typeof images !== "object") return {};
-    const { vision, generate, outputDir } = images as Record<string, unknown>;
+export function mediaSettings(settings: object): MediaSettings {
+    const media = (settings as { media?: unknown }).media;
+    if (!media || typeof media !== "object") return {};
+    const { vision, generateImage, generateSpeech, outputDir } = media as Record<string, unknown>;
     return {
         ...(typeof vision === "string" && vision ? { vision } : {}),
-        ...(typeof generate === "string" && generate ? { generate } : {}),
+        ...(typeof generateImage === "string" && generateImage ? { generateImage } : {}),
+        ...(typeof generateSpeech === "string" && generateSpeech ? { generateSpeech } : {}),
         ...(typeof outputDir === "string" && outputDir ? { outputDir } : {}),
     };
 }
@@ -109,12 +113,42 @@ function widthMemo(rows: (width: number) => string[]): Component {
     };
 }
 
-/** Content blocks of a message the vision model must replace, or undefined when it carries no image. */
 function imageContentOf(message: unknown): any[] | undefined {
     const record = message as { role?: unknown; content?: any };
     if (record.role !== "user" && record.role !== "toolResult") return undefined;
     if (!Array.isArray(record.content)) return undefined;
     return record.content.some((block) => block?.type === "image") ? record.content : undefined;
+}
+
+/** Strict models send literal "null" for the optionals they omit; pi rejects it for numbers but passes it through for strings, so drop it here. */
+function dropNulls(params: Record<string, unknown>, keys: string[]): void {
+    for (const key of keys) {
+        const value = params[key];
+        // pi coerces a bare "null" for an array param into ["null"] before execute runs.
+        if (value === null || value === "null" || (Array.isArray(value) && value.length === 1 && value[0] === "null"))
+            delete params[key];
+    }
+}
+
+/** Resolves a configured "provider/model-id" to the endpoint and credentials both generators take. */
+async function resolveModel(ctx: ExtensionContext, value: string) {
+    const { provider, id } = splitModel(value);
+    const providerModel = ctx.modelRegistry.getAll().find((model) => model.provider === provider);
+    if (!providerModel) {
+        throw new Error(`Provider "${provider}" is not known to pi; no model is registered for it.`);
+    }
+    // Registered providers (e.g. inferhub) can set a per-provider baseUrl/api; a provider's first model may use a different one.
+    const providerConfig = ctx.modelRegistry.getRegisteredProviderConfig(provider);
+    const auth = await ctx.modelRegistry.getApiKeyAndHeaders(providerModel);
+    if (!auth.ok) throw new Error(auth.error);
+    return {
+        provider,
+        id,
+        api: providerConfig?.api ?? providerModel.api,
+        baseUrl: auth.baseUrl ?? providerConfig?.baseUrl ?? providerModel.baseUrl,
+        apiKey: auth.apiKey,
+        headers: auth.headers,
+    };
 }
 
 export default function (pi: ExtensionAPI) {
@@ -125,7 +159,7 @@ export default function (pi: ExtensionAPI) {
     pi.on("context", async (event, ctx) => {
         // The hook runs on every LLM call; bail before touching settings when the model already sees images.
         if (ctx.model?.input.includes("image")) return;
-        const settings = imagesSettings(pi.getSettings());
+        const settings = mediaSettings(pi.getSettings());
         if (!settings.vision) return;
 
         if (!event.messages.some((message) => imageContentOf(message) !== undefined)) return;
@@ -139,7 +173,7 @@ export default function (pi: ExtensionAPI) {
         }
         if (!model) {
             ctx.ui.notify(
-                `images.vision "${settings.vision}" does not resolve to a known model; images pass through undescribed`,
+                `media.vision "${settings.vision}" does not resolve to a known model; images pass through undescribed`,
                 "warning",
             );
             return;
@@ -148,7 +182,7 @@ export default function (pi: ExtensionAPI) {
             if (!warnedNotVision) {
                 warnedNotVision = true;
                 ctx.ui.notify(
-                    `images.vision "${settings.vision}" cannot see images; images pass through undescribed`,
+                    `media.vision "${settings.vision}" cannot see images; images pass through undescribed`,
                     "warning",
                 );
             }
@@ -192,7 +226,7 @@ export default function (pi: ExtensionAPI) {
         label: "Image generate",
         description:
             "Generate images from a text prompt, or edit input images. Input images are file paths inside the working " +
-            "directory. Returns the generated images as attachments and saves them under the configured images output " +
+            "directory. Returns the generated images as attachments and saves them under the configured output " +
             "directory. For bitmap assets only; icons, logos and diagrams belong in SVG or CSS.",
         promptSnippet: "Generate or edit images from a prompt",
         promptGuidelines: [
@@ -214,52 +248,40 @@ export default function (pi: ExtensionAPI) {
                     description: 'Optional size hint, e.g. "1024x1024". Ignored by providers without a size knob.',
                 }),
             ),
+            path: Type.Optional(
+                Type.String({
+                    description:
+                        "Output image file path inside the working directory. Defaults to a generated name in the media output directory.",
+                }),
+            ),
         }),
         async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
-            // Strict models inject literal "null" for optional params they omit; drop it from the optionals, not the prompt.
             const params = { ...rawParams } as typeof rawParams & Record<string, unknown>;
-            for (const key of ["image", "size"]) {
-                const value = params[key];
-                // pi coerces a bare "null" for an array param into ["null"] before execute runs.
-                if (
-                    value === null ||
-                    value === "null" ||
-                    (Array.isArray(value) && value.length === 1 && value[0] === "null")
-                )
-                    delete params[key];
-            }
-            const settings = imagesSettings(pi.getSettings());
-            if (!settings.generate) {
+            dropNulls(params, ["image", "size", "path"]);
+            const settings = mediaSettings(pi.getSettings());
+            if (!settings.generateImage) {
                 throw new Error(
-                    'Set "images.generate" to "provider/model-id" in .pi/settings.json to use image_generate.',
+                    'Set "media.generateImage" to "provider/model-id" in .pi/settings.json to use image_generate.',
                 );
             }
-            const { provider, id } = splitModel(settings.generate);
-            const providerModel = ctx.modelRegistry.getAll().find((model) => model.provider === provider);
-            if (!providerModel) {
-                throw new Error(`Provider "${provider}" is not known to pi; no model is registered for it.`);
-            }
-            // Registered providers (e.g. inferhub) can set a per-provider baseUrl/api; a provider's first model may use a different one.
-            const providerConfig = ctx.modelRegistry.getRegisteredProviderConfig(provider);
-            const api = providerConfig?.api ?? providerModel.api;
-            const auth = await ctx.modelRegistry.getApiKeyAndHeaders(providerModel);
-            if (!auth.ok) throw new Error(auth.error);
-            const baseUrl = auth.baseUrl ?? providerConfig?.baseUrl ?? providerModel.baseUrl;
+            const model = await resolveModel(ctx, settings.generateImage);
+            // Check the output path before the paid request, so a rejected path costs nothing.
+            if (params.path) checkOutputPath(ctx.cwd, params.path);
 
             const images = (params.image ?? []).map((path) => readInputImage(ctx.cwd, path));
             const generated = await generateImages({
-                provider,
-                id,
-                api,
-                baseUrl,
-                apiKey: auth.apiKey,
-                headers: auth.headers,
+                ...model,
                 prompt: params.prompt,
                 size: params.size,
                 images,
                 signal,
             });
-            const paths = saveImages(ctx.cwd, settings.outputDir ?? ".pi/images", generated);
+            if (params.path && generated.length > 1) {
+                throw new Error(`image_generate returned ${generated.length} images; "path" needs exactly one`);
+            }
+            const paths = params.path
+                ? [writeMedia(ctx.cwd, params.path, generated[0])]
+                : saveMedia(ctx.cwd, settings.outputDir ?? ".pi/media", generated, "image");
             return {
                 content: [
                     { type: "text", text: paths.map((path) => `![generated image](${path})`).join("\n") },
@@ -272,9 +294,8 @@ export default function (pi: ExtensionAPI) {
                 details: { paths },
             };
         },
-
         renderCall(args, theme, context) {
-            const model = imagesSettings(pi.getSettings()).generate;
+            const model = mediaSettings(pi.getSettings()).generateImage;
             const prompt = String(args?.prompt ?? "").trim();
             const container = new Container();
             container.addChild(
@@ -297,6 +318,53 @@ export default function (pi: ExtensionAPI) {
                 }),
             );
             return container;
+        },
+    });
+
+    pi.registerTool({
+        name: "speech_generate",
+        label: "Speech generate",
+        description: "Turn text into an audio file with the configured speech model. Returns the saved path.",
+        promptSnippet: "Turn text into a speech audio file",
+        parameters: Type.Object({
+            input: Type.String({ description: "The text to speak." }),
+            voice: Type.Optional(
+                Type.String({ description: 'Provider-specific voice id, e.g. "alloy" or "gb_jane_neutral".' }),
+            ),
+            format: Type.Optional(
+                Type.String({ description: "Audio format: mp3, wav, opus, flac, aac or pcm. Defaults to mp3." }),
+            ),
+            speed: Type.Optional(Type.Number({ description: "Speaking speed multiplier, 1 is normal." })),
+            path: Type.Optional(
+                Type.String({
+                    description:
+                        "Output audio file path inside the working directory. Defaults to a generated name in the media output directory.",
+                }),
+            ),
+        }),
+        async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
+            const params = { ...rawParams } as typeof rawParams & Record<string, unknown>;
+            dropNulls(params, ["voice", "format", "path"]);
+            const settings = mediaSettings(pi.getSettings());
+            if (!settings.generateSpeech) {
+                throw new Error(
+                    'Set "media.generateSpeech" to "provider/model-id" in .pi/settings.json to use speech_generate.',
+                );
+            }
+            const model = await resolveModel(ctx, settings.generateSpeech);
+            if (params.path) checkOutputPath(ctx.cwd, params.path);
+            const audio = await generateSpeech({
+                ...model,
+                input: params.input,
+                voice: params.voice,
+                format: params.format,
+                speed: params.speed,
+                signal,
+            });
+            const path = params.path
+                ? writeMedia(ctx.cwd, params.path, audio)
+                : saveMedia(ctx.cwd, settings.outputDir ?? ".pi/media", [audio], "audio")[0];
+            return { content: [{ type: "text", text: `Saved audio: ${path}` }], details: { paths: [path] } };
         },
     });
 }

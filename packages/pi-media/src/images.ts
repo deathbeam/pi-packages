@@ -1,11 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { extname, join, relative, resolve, sep } from "node:path";
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { extname, resolve, sep } from "node:path";
 import type { ImageContent } from "@earendil-works/pi-ai";
+import { authHeaders, extFor, post, type GeneratedMedia } from "./generate.ts";
 
-export type GeneratedImage = { data: string; mimeType: string };
-
-export type GenerateOptions = {
+export type ImageOptions = {
     provider: string;
     id: string;
     api: string;
@@ -39,39 +38,7 @@ export function imageKey(block: ImageContent): string {
     return key;
 }
 
-export function splitModel(value: string): { provider: string; id: string } {
-    const separator = value.indexOf("/");
-    if (separator <= 0 || separator === value.length - 1) {
-        throw new Error(`Model "${value}" must be "provider/model-id"`);
-    }
-    return { provider: value.slice(0, separator), id: value.slice(separator + 1) };
-}
-
-async function post(
-    url: string,
-    headers: Record<string, string>,
-    body: string | FormData,
-    signal?: AbortSignal,
-): Promise<any> {
-    const response = await fetch(url, { method: "POST", headers, body, signal: signal ?? null });
-    if (!response.ok) {
-        throw new Error(`Image request failed: ${response.status} ${(await response.text()).slice(0, 500)}`);
-    }
-    return response.json();
-}
-
-function authHeaders(options: GenerateOptions, google = false): Record<string, string> {
-    const headers: Record<string, string> = {};
-    // Google authenticates with x-goog-api-key; a Bearer key would be rejected.
-    if (options.apiKey)
-        headers[google ? "x-goog-api-key" : "Authorization"] = google ? options.apiKey : `Bearer ${options.apiKey}`;
-    for (const [key, value] of Object.entries(options.headers ?? {})) {
-        if (typeof value === "string") headers[key] = value;
-    }
-    return headers;
-}
-
-export async function generateImages(options: GenerateOptions): Promise<GeneratedImage[]> {
+export async function generateImages(options: ImageOptions): Promise<GeneratedMedia[]> {
     // OpenRouter has no /images/generations endpoint under any base; image generation only works through chat/completions with modalities, hence the fixed URL.
     if (options.provider === "openrouter") return openrouterImages(options);
     if (options.api === "google-generative-ai") return googleImages(options);
@@ -79,7 +46,7 @@ export async function generateImages(options: GenerateOptions): Promise<Generate
 }
 
 // OpenAI Images API: {baseUrl}/images/generations for text-to-image, {baseUrl}/images/edits with input images.
-async function openaiImages(options: GenerateOptions): Promise<GeneratedImage[]> {
+async function openaiImages(options: ImageOptions): Promise<GeneratedMedia[]> {
     const headers = authHeaders(options);
     let json: any;
     if (options.images.length === 0) {
@@ -109,8 +76,8 @@ async function openaiImages(options: GenerateOptions): Promise<GeneratedImage[]>
     return openaiOutput(json, options.signal);
 }
 
-async function openaiOutput(json: any, signal?: AbortSignal): Promise<GeneratedImage[]> {
-    const images: GeneratedImage[] = [];
+async function openaiOutput(json: any, signal?: AbortSignal): Promise<GeneratedMedia[]> {
+    const images: GeneratedMedia[] = [];
     for (const item of json?.data ?? []) {
         if (typeof item?.b64_json === "string" && item.b64_json)
             images.push({ data: item.b64_json, mimeType: "image/png" });
@@ -120,7 +87,7 @@ async function openaiOutput(json: any, signal?: AbortSignal): Promise<GeneratedI
     return images;
 }
 
-async function googleImages(options: GenerateOptions): Promise<GeneratedImage[]> {
+async function googleImages(options: ImageOptions): Promise<GeneratedMedia[]> {
     const headers = { "Content-Type": "application/json", ...authHeaders(options, true) };
     // shortcut: Google has no pixel "size" knob; a size hint is dropped instead of being mapped to imageConfig.
     const body = {
@@ -143,7 +110,7 @@ async function googleImages(options: GenerateOptions): Promise<GeneratedImage[]>
         JSON.stringify(body),
         options.signal,
     );
-    const images: GeneratedImage[] = [];
+    const images: GeneratedMedia[] = [];
     for (const candidate of json?.candidates ?? []) {
         for (const part of candidate?.content?.parts ?? []) {
             // The REST API returns camelCase inlineData; the proto form is inline_data.
@@ -157,7 +124,7 @@ async function googleImages(options: GenerateOptions): Promise<GeneratedImage[]>
     return images;
 }
 
-async function openrouterImages(options: GenerateOptions): Promise<GeneratedImage[]> {
+async function openrouterImages(options: ImageOptions): Promise<GeneratedMedia[]> {
     const json: any = await post(
         "https://openrouter.ai/api/v1/chat/completions",
         { ...authHeaders(options), "Content-Type": "application/json" },
@@ -179,7 +146,7 @@ async function openrouterImages(options: GenerateOptions): Promise<GeneratedImag
         }),
         options.signal,
     );
-    const images: GeneratedImage[] = [];
+    const images: GeneratedMedia[] = [];
     for (const image of json?.choices?.[0]?.message?.images ?? []) {
         const url = typeof image?.image_url === "string" ? image.image_url : image?.image_url?.url;
         if (typeof url !== "string" || !url) continue;
@@ -190,7 +157,7 @@ async function openrouterImages(options: GenerateOptions): Promise<GeneratedImag
     return images;
 }
 
-async function download(url: string, signal?: AbortSignal): Promise<GeneratedImage> {
+async function download(url: string, signal?: AbortSignal): Promise<GeneratedMedia> {
     const response = await fetch(url, { signal: signal ?? null });
     if (!response.ok) throw new Error(`Downloading generated image failed: ${response.status}`);
     return {
@@ -216,21 +183,4 @@ export function readInputImage(cwd: string, path: string): ImageContent {
     if (statSync(file).size > 20 * 1024 * 1024)
         throw new Error(`Input image "${path}" is larger than 20 MB and cannot be sent for editing`);
     return { type: "image", data: readFileSync(file).toString("base64"), mimeType };
-}
-
-export function saveImages(cwd: string, outputDir: string, images: GeneratedImage[]): string[] {
-    const dir = resolve(cwd, outputDir);
-    mkdirSync(dir, { recursive: true });
-    const stamp = Date.now();
-    const suffix = randomUUID().slice(0, 8);
-    return images.map((image, index) => {
-        const file = join(dir, `image-${stamp}-${index + 1}-${suffix}.${extFor(image.mimeType)}`);
-        writeFileSync(file, Buffer.from(image.data, "base64"));
-        return relative(cwd, file);
-    });
-}
-
-function extFor(mimeType: string): string {
-    const ext = mimeType.split("/")[1] ?? "";
-    return ext === "jpeg" ? "jpg" : ext || "png";
 }
