@@ -18,7 +18,7 @@ if [ -z "$unpublished" ]; then
 fi
 # pi-shared first: a package that depends on it must not publish before it is on npm.
 case $unpublished in
-    *@deathbeam/pi-shared*) unpublished="@deathbeam/pi-shared $(printf '%s\\n' "$unpublished" | grep -v '^@deathbeam/pi-shared$' || true)" ;;
+    *@deathbeam/pi-shared*) unpublished="@deathbeam/pi-shared $(printf '%s\n' "$unpublished" | grep -v '^@deathbeam/pi-shared$' || true)" ;;
 esac
 authrc=$(mktemp)
 trap 'rm -f "$authrc"' EXIT
