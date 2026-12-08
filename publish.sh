@@ -16,6 +16,10 @@ if [ -z "$unpublished" ]; then
     echo 'All workspace versions are already published.'
     exit 0
 fi
+# pi-shared first: a package that depends on it must not publish before it is on npm.
+case $unpublished in
+    *@deathbeam/pi-shared*) unpublished="@deathbeam/pi-shared $(printf '%s\\n' "$unpublished" | grep -v '^@deathbeam/pi-shared$' || true)" ;;
+esac
 authrc=$(mktemp)
 trap 'rm -f "$authrc"' EXIT
 printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$authrc"

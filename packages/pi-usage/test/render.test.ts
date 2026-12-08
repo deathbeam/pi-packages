@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { displayName, fitLabel, hitPct, padWidth, ratePct, shareBar } from "../src/format.ts";
+import { cacheTokens, displayName, fitLabel, hitPct, padWidth, ratePct, shareBar } from "../src/format.ts";
 import { heatmap, summaryLines, summaryModel } from "../src/summary.ts";
 import { dayKey, type DailyCost, type Stats, type UsageRecord } from "../src/usage.ts";
 
@@ -863,6 +863,11 @@ describe("cache hit rate", () => {
             "-",
         );
         assert.equal(seen.length, 5, "no data stays uncolored");
+    });
+
+    // A provider without prompt caching shows the same dash for its token cells as for the rate.
+    it("prints cache token counts as the same dash while there are none", () => {
+        assert.deepEqual([0, 2500, 12_345_678].map(cacheTokens), ["-", "2.5k", "12M"]);
     });
 });
 

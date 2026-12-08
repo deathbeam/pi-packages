@@ -11,7 +11,8 @@ import {
     truncateToWidth,
     visibleWidth,
 } from "@earendil-works/pi-tui";
-import { hardBreaks, planSummary, statusText, taskLines } from "./format.ts";
+import { hardBreaks } from "@deathbeam/pi-shared";
+import { planSummary, statusText, taskLines } from "./format.ts";
 import {
     isClosed,
     nextTask,

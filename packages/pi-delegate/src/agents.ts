@@ -3,13 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import {
-    CONFIG_DIR_NAME,
-    getAgentDir,
-    hasTrustRequiringProjectResources,
-    parseFrontmatter,
-    ProjectTrustStore,
-} from "@earendil-works/pi-coding-agent";
+import { CONFIG_DIR_NAME, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 
 export type AgentFile = {
     name: string;
@@ -108,11 +102,6 @@ export function agentByName(cwd: string, name: string, trusted: boolean, setting
         throw new Error(`Unknown agent "${name}". Available agents: ${names}.`);
     }
     return agent;
-}
-
-/** pi's rule without a ctx: a stored decision, else trusted unless project resources need gating. */
-export function projectTrusted(cwd: string): boolean {
-    return new ProjectTrustStore(getAgentDir()).get(cwd) ?? !hasTrustRequiringProjectResources(cwd);
 }
 
 /** `delegate` from pi's merged settings: a project key replaces its global one, and an untrusted project adds nothing. */

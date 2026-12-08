@@ -320,7 +320,7 @@ describe("shared clone", () => {
             for (const id of [owner.details.id, guest.details.id]) {
                 const last = app.savedEntries.filter((entry) => entry.data?.id === id).at(-1)!.data;
                 assert.equal(last.isolation, undefined, `${id} still points at the closed clone`);
-                assert.equal(last.cloneClosed, true, `${id} did not record the closed clone`);
+                assert.equal(last.cloneClosed, "applied", `${id} did not record the closed clone`);
             }
             await assert.rejects(
                 app.steer.execute("call", { id: owner.details.id, message: "continue" }, undefined, () => {}, isoCtx),
@@ -344,7 +344,7 @@ describe("shared clone", () => {
             assert.equal(existsSync(owner.details.isolation.clone), false, "discard kept the clone");
             assert.equal(
                 app.savedEntries.filter((entry) => entry.data?.id === owner.details.id).at(-1)!.data.cloneClosed,
-                true,
+                "discarded",
             );
 
             // A parallel discard can close the clone while a revive waits for the cancelled child; re-check before spawning.
@@ -363,7 +363,7 @@ describe("shared clone", () => {
                     () => {},
                     isoCtx,
                 ),
-                /applied or discarded/,
+                /being applied, discarded or removed/,
             );
             await app.discard.execute("call", { id: closing.details.id }, undefined, () => {});
             await reviving;
@@ -386,8 +386,108 @@ describe("shared clone", () => {
             await cancelJob(app, isoCtx, job);
             const applied = app.apply.execute("call", { id: job.details.id }, undefined, () => {});
             const discarded = app.discard.execute("call", { id: job.details.id }, undefined, () => {});
-            await assert.rejects(discarded, /being applied or discarded/);
+            await assert.rejects(discarded, /being applied, discarded or removed/);
             assert.match((await applied).content[0].text, /clone was removed/);
+        } finally {
+            repo.remove();
+        }
+    });
+
+    // A clone nothing was written to is dropped at finish, so its report leaves no discard to call; a steer of the job continues it in a fresh clone.
+    it("drops an untouched clone when its job finishes and revives the job into a fresh one", async () => {
+        const repo = tempGitRepo({ "seed.txt": "seed\n" });
+        try {
+            const app = delegateSession();
+            const isoCtx = { ...app.tuiCtx, cwd: repo.dir };
+            const job = await launch(app, isoCtx, { description: "read-only run", isolated: true });
+            const clone = job.details.isolation.clone;
+            const steer = (message: string) =>
+                app.steer.execute("call", { id: job.details.id, message }, undefined, () => {}, isoCtx);
+            // Two steers settle the fake child.
+            const report = app.nextMessage();
+            await steer("go on");
+            await steer("finish");
+            const first = await withTimeout(report);
+            assert.equal(existsSync(clone), false, "an untouched clone outlived its job");
+            assert.match(first.message.content, /had no changes, so it was removed/);
+            assert.doesNotMatch(first.message.content, /delegate_apply/);
+            assert.equal(first.message.details.isolation, undefined);
+            const last = app.savedEntries.filter((entry) => entry.data?.id === job.details.id).at(-1)!.data;
+            assert.equal(last.cloneClosed, "empty");
+
+            const revivedReport = app.nextMessage();
+            const revived = await steer("revive: finish it");
+            assert.equal(revived.details.isolation.clone, clone, "the revived job did not get a fresh clone");
+            await withTimeout(revivedReport);
+            assert.equal(existsSync(clone), false, "the revived job's untouched clone outlived it");
+        } finally {
+            repo.remove();
+        }
+    });
+
+    // Both revives pass the live-job check only after the fresh clone exists, so the first must own the rebuild.
+    it("refuses a second revive while the first is still rebuilding the dropped clone", async () => {
+        const repo = tempGitRepo({ "seed.txt": "seed\n" });
+        try {
+            const app = delegateSession();
+            const isoCtx = { ...app.tuiCtx, cwd: repo.dir };
+            const job = await launch(app, isoCtx, { description: "read-only run", isolated: true });
+            const steer = (message: string) =>
+                app.steer.execute("call", { id: job.details.id, message }, undefined, () => {}, isoCtx);
+            const report = app.nextMessage();
+            await steer("go on");
+            await steer("finish");
+            await withTimeout(report);
+            const revivedReport = app.nextMessage();
+            const first = steer("revive: finish it");
+            await assert.rejects(steer("revive: again"), /is already running/);
+            await first;
+            await withTimeout(revivedReport);
+        } finally {
+            repo.remove();
+        }
+    });
+
+    it("keeps a clone with changes for delegate_apply", async () => {
+        const repo = tempGitRepo({ "seed.txt": "seed\n" });
+        try {
+            const app = delegateSession();
+            const isoCtx = { ...app.tuiCtx, cwd: repo.dir };
+            const job = await launch(app, isoCtx, { description: "editing run", isolated: true });
+            const clone = job.details.isolation.clone;
+            writeFileSync(join(clone, "work.txt"), "work\n");
+            const steer = (message: string) =>
+                app.steer.execute("call", { id: job.details.id, message }, undefined, () => {}, isoCtx);
+            const report = app.nextMessage();
+            await steer("go on");
+            await steer("finish");
+            const finished = await withTimeout(report);
+            assert.equal(existsSync(clone), true, "a clone with changes was dropped");
+            assert.match(finished.message.content, /Changes in this clone:\n.*work\.txt/);
+            assert.match(finished.message.content, /Call delegate_apply with job/);
+            const applied = await app.apply.execute("call", { id: job.details.id }, undefined, () => {});
+            assert.match(applied.content[0].text, /Applied the changes/);
+            assert.equal(readFileSync(join(repo.dir, "work.txt"), "utf8"), "work\n");
+        } finally {
+            repo.remove();
+        }
+    });
+
+    // A foreground run returns its output with the same clone lines, and no longer points at a dropped clone.
+    it("drops an untouched clone of a foreground run too", async () => {
+        const repo = tempGitRepo({ "seed.txt": "seed\n" });
+        try {
+            const app = delegateSession();
+            const fgCtx = { ...app.tuiCtx, cwd: repo.dir, hasUI: false, ui: undefined };
+            // Only a "revive" prompt settles the fake child at once.
+            const run = await launch(app, fgCtx, {
+                description: "foreground run",
+                task: "revive: settle now",
+                isolated: true,
+            });
+            assert.equal(existsSync(join(repo.dir, ".pi", "worktrees", run.details.id)), false);
+            assert.match(run.content[0].text, /Revived and finished\.[\s\S]*had no changes, so it was removed/);
+            assert.equal(run.details.isolation, undefined);
         } finally {
             repo.remove();
         }

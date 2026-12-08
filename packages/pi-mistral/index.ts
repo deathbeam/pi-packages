@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { arch, platform, release } from "node:os";
+import { catalogRefresh } from "@deathbeam/pi-shared";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
 import { mistralConversationsApi } from "@earendil-works/pi-ai/compat";
@@ -128,15 +129,13 @@ export default function (pi: ExtensionAPI): void {
             });
         },
         // pi calls this offline first, to restore what the last fetch persisted, then with network.
-        refreshModels: async (context) => {
-            const builtin = getBuiltinModels("mistral");
-            const stored = context.stored?.models.map(({ provider: _provider, ...model }) => model);
-            if (!context.allowNetwork || context.signal.aborted) return stored?.length ? stored : builtin;
-            const key = context.credential?.type === "api_key" ? (context.credential.key ?? "") : "";
-            const known = new Set(builtin.map((model) => model.id));
-            const models = [...builtin, ...(await fetchUnknownModels(key, context.signal, known))];
-            await context.publish({ persist: { models, checkedAt: Date.now() } });
-            return models;
-        },
+        refreshModels: catalogRefresh({
+            fallback: () => getBuiltinModels("mistral"),
+            fetch: async (key, signal) => {
+                const builtin = getBuiltinModels("mistral");
+                const known = new Set(builtin.map((model) => model.id));
+                return [...builtin, ...(await fetchUnknownModels(key ?? "", signal, known))];
+            },
+        }),
     });
 }

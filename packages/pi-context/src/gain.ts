@@ -3,6 +3,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { formatTokens } from "@deathbeam/pi-shared";
 
 export type Gain = {
     /** Tokens this process saved for a source. */
@@ -14,12 +15,6 @@ export type Gain = {
 type GainEntry = { source: string; tokens: number };
 
 const GAIN_FILE = "pi-context-gain.jsonl";
-
-function format(count: number): string {
-    if (count < 1000) return String(Math.round(count));
-    if (count < 1_000_000) return `${(count / 1000).toFixed(1)}K`;
-    return `${(count / 1_000_000).toFixed(1)}M`;
-}
 
 /** A missing file means nothing was flushed; a line cut short by a crash is skipped. */
 function readEntries(path: string): GainEntry[] {
@@ -63,7 +58,7 @@ export function registerGain(pi: ExtensionAPI): Gain {
             rows.push(["total", rows.reduce((sum, [, tokens]) => sum + (tokens ?? 0), 0)]);
             const width = Math.max(...rows.map(([name]) => name.length));
             const lines = rows.map(
-                ([name, tokens]) => `  ${name.padEnd(width)}  ${tokens === undefined ? "n/a" : format(tokens)}`,
+                ([name, tokens]) => `  ${name.padEnd(width)}  ${tokens === undefined ? "-" : formatTokens(tokens)}`,
             );
             ctx.ui.notify(["Tokens saved", ...lines].join("\n"), "info");
         },

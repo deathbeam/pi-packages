@@ -1,5 +1,13 @@
-import { getMarkdownTheme, type ExtensionAPI, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
-import { type Component, Container, Markdown, Spacer, Text, truncateToWidth } from "@earendil-works/pi-tui";
+import {
+    callArg,
+    cappedRows,
+    dropNullOptionals,
+    formatSearchCall,
+    markdownRows,
+    resultText,
+} from "@deathbeam/pi-shared";
+import { type ExtensionAPI, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
+import { type Component, Container, Spacer, Text, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 const BASE = "https://api.keenable.ai";
@@ -26,56 +34,6 @@ async function keen(path: string, init: RequestInit = {}, signal?: AbortSignal):
     return res.json();
 }
 
-// Strict models inject literal "null" for optional params they omit; drop it from those, never from query or url.
-function definedOptionals<T extends object>(params: T, keys: readonly string[]): T {
-    const next = { ...params } as Record<string, unknown>;
-    for (const key of keys) if (next[key] == null || next[key] === "null") delete next[key];
-    return next as T;
-}
-
-function resultText(result: { content: Array<{ type: string; text?: string }> }): string {
-    return result.content.flatMap((b) => (b.type === "text" ? [b.text ?? ""] : [])).join("\n");
-}
-
-/** Markdown joins single-newline lines into one paragraph, so each such break becomes a hard one. */
-export function hardBreaks(text: string): string {
-    const lines = text.split("\n");
-    let fenced = false;
-    return lines
-        .map((line, index) => {
-            const fence = /^\s*(```|~~~)/.test(line);
-            const block = fenced || fence || /^\s*([-*+]|\d+\.)\s/.test(line) || /^\s*#/.test(line);
-            if (fence) fenced = !fenced;
-            return block || !lines[index + 1] ? line : `${line}  `;
-        })
-        .join("\n");
-}
-
-export function markdownRows(text: string, width: number): string[] {
-    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
-        .render(Math.max(1, width))
-        .map((line) => line.trimEnd());
-}
-
-/** pi's built-in expand hint; callers place it on its own row, so it carries no leading newline. */
-function moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints["keyHint"]): string {
-    return `${theme.fg("muted", `... (${hidden} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
-}
-
-/** Rows that depend on nothing but the width: pi renders every component every frame, so compute them once. */
-function widthMemo(rows: (width: number) => string[]): Component {
-    let memo: { width: number; lines: string[] } | undefined;
-    return {
-        render: (width) => {
-            if (memo?.width !== width) memo = { width, lines: rows(width) };
-            return memo.lines;
-        },
-        invalidate() {
-            memo = undefined;
-        },
-    };
-}
-
 function resultView(
     theme: Theme,
     context: { keyHint: KeybindingHints["keyHint"] },
@@ -86,39 +44,8 @@ function resultView(
     const container = new Container();
     container.addChild(new Spacer(1));
     container.addChild(new Text(summary, 0, 0));
-    container.addChild(
-        widthMemo((width) => {
-            // Wrapping turns one long line into many rows, so the cap counts rendered rows.
-            const { shown, hidden } = capLines(rows(width), expanded ? Infinity : COLLAPSED_LINES);
-            return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, context.keyHint), width)] : shown;
-        }),
-    );
+    container.addChild(cappedRows(rows, expanded ? Infinity : COLLAPSED_LINES, theme, context.keyHint));
     return container;
-}
-
-function capLines<T>(lines: readonly T[], max: number): { shown: T[]; hidden: number } {
-    return { shown: lines.slice(0, max), hidden: Math.max(0, lines.length - max) };
-}
-
-/** Absent, null and the literal "null" strict models send all mean "not set". */
-function callArg(value: unknown): string | undefined {
-    if (typeof value === "number") return String(value);
-    return typeof value === "string" && value !== "" && value !== "null" ? value : undefined;
-}
-
-function formatSearchCall(args: any, theme: Theme): string {
-    const query = callArg(args?.query);
-    const site = callArg(args?.site);
-    const limit = callArg(args?.max_results);
-    const after = callArg(args?.published_after);
-    const before = callArg(args?.published_before);
-    let text = theme.fg("toolTitle", theme.bold("web_search"));
-    if (query !== undefined) text += " " + theme.fg("accent", `"${query}"`);
-    if (site !== undefined) text += theme.fg("toolOutput", ` site ${site}`);
-    if (limit !== undefined) text += theme.fg("toolOutput", ` limit ${limit}`);
-    if (after !== undefined) text += theme.fg("toolOutput", ` after ${after}`);
-    if (before !== undefined) text += theme.fg("toolOutput", ` before ${before}`);
-    return text;
 }
 
 function formatFetchCall(args: any, theme: Theme): string {
@@ -158,7 +85,14 @@ export default function (pi: ExtensionAPI) {
         }),
         renderCall(args, theme, context) {
             const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);
-            text.setText(formatSearchCall(args, theme));
+            text.setText(
+                formatSearchCall(theme, "web_search", callArg(args?.query), [
+                    ["site", callArg(args?.site)],
+                    ["limit", callArg(args?.max_results)],
+                    ["after", callArg(args?.published_after)],
+                    ["before", callArg(args?.published_before)],
+                ]),
+            );
             return text;
         },
         renderResult(result, options, theme, context) {
@@ -181,7 +115,7 @@ export default function (pi: ExtensionAPI) {
             );
         },
         async execute(_id, rawParams, signal) {
-            const p = definedOptionals(rawParams, ["site", "max_results", "published_after", "published_before"]);
+            const p = dropNullOptionals(rawParams, ["site", "max_results", "published_after", "published_before"]);
             const r = await keen(
                 "/v1/search",
                 {
@@ -245,7 +179,7 @@ export default function (pi: ExtensionAPI) {
             return resultView(theme, context, summary, (width) => markdownRows(body, width), options.expanded);
         },
         async execute(_id, rawParams, signal) {
-            const p = definedOptionals(rawParams, ["max_chars", "live", "prompt"]);
+            const p = dropNullOptionals(rawParams, ["max_chars", "live", "prompt"]);
             const q = new URLSearchParams({ url: p.url });
             if (p.max_chars !== undefined) q.set("max_chars", String(p.max_chars));
             if (p.live) q.set("live", "true");

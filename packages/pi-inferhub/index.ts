@@ -1,3 +1,4 @@
+import { catalogRefresh } from "@deathbeam/pi-shared";
 import type { ThinkingLevel, ThinkingLevelMap } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 
@@ -200,27 +201,17 @@ export default function (pi: ExtensionAPI) {
         apiKey: "$INFERHUB_API_KEY",
         api: API,
         models: registry,
-        refreshModels: async (context) => {
-            const cached = context.stored?.models.map(({ provider: _provider, ...model }) => model) ?? [];
-            const known = cached.length > 0 ? cached : registry;
-            if (!context.allowNetwork || context.signal.aborted) return known;
-
-            const apiKey = context.credential?.type === "api_key" ? context.credential.key : undefined;
-            if (!apiKey) return known;
-
-            registry = await fetchCatalog(apiKey, context.signal);
-            await context.publish({
-                persist: {
-                    models: registry.map((model) => ({
-                        ...model,
-                        provider: "inferhub",
-                        api: model.api ?? API,
-                        baseUrl: model.baseUrl ?? BASE_URL,
-                    })),
-                    checkedAt: Date.now(),
-                },
-            });
-            return registry;
-        },
+        refreshModels: catalogRefresh<ProviderModelConfig>({
+            fallback: () => registry,
+            // No api key yet: skip the refresh instead of publishing an empty catalog.
+            fetch: async (apiKey, signal) => (apiKey ? (registry = await fetchCatalog(apiKey, signal)) : undefined),
+            persist: (models) =>
+                models.map((model) => ({
+                    ...model,
+                    provider: "inferhub",
+                    api: model.api ?? API,
+                    baseUrl: model.baseUrl ?? BASE_URL,
+                })),
+        }),
     });
 }

@@ -2,14 +2,13 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext, KeybindingHints, Skill, Theme } from "@earendil-works/pi-coding-agent";
+import { argText, callRenderer, capLines, cappedRows, moreLines, resultText } from "@deathbeam/pi-shared";
+import type { ExtensionAPI, ExtensionContext, Skill, Theme } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, renderDiff } from "@earendil-works/pi-coding-agent";
 import { Box, Container, Spacer, Text } from "@earendil-works/pi-tui";
 import {
     appendOutput,
     capDiff,
-    capLines,
-    cappedRows,
     COLLAPSED_OUTPUT_LINES,
     type DelegateDetails,
     type DelegateReport,
@@ -19,7 +18,6 @@ import {
     jobLine,
     jobSummary,
     launchResult,
-    moreLines,
     piDiff,
     reportText,
     resultFallback,
@@ -27,21 +25,12 @@ import {
     reviveHint,
     statusText,
     tally,
-    textParts,
-    toolLayout,
     toolLines,
     widgetJobs,
 } from "./src/format.ts";
 import { runChild, sessionMessages } from "./src/child.ts";
 import { createJobStore, type DelegateJob, lastToolCall, type InspectJob } from "./src/store.ts";
-import {
-    applyClone,
-    cloneCwd,
-    createIsolation,
-    isolationSummary,
-    removeClone,
-    type IsolationState,
-} from "./src/isolation.ts";
+import { applyClone, cloneCwd, createIsolation, cloneStat, removeClone, type IsolationState } from "./src/isolation.ts";
 import { registerInspector } from "./src/inspector.ts";
 import {
     agentByName,
@@ -61,8 +50,6 @@ type SteerDetails = Pick<
     message: string;
     elapsedMs: number;
 };
-
-type RenderContext = { expanded: boolean; isError: boolean; keyHint: KeybindingHints["keyHint"] };
 
 const DELEGATION_TOOLS = new Set([
     "delegate",
@@ -95,12 +82,6 @@ function resolveSkills(names: string[], available: Skill[]): Skill[] {
     });
 }
 
-/** A model's arg as text: trimmed, and "" for the literal "null" a strict model sends for an omitted optional. */
-function argText(value: unknown): string {
-    const text = typeof value === "string" ? value.trim() : "";
-    return text === "null" ? "" : text;
-}
-
 function jobId(value: unknown): string {
     return argText(value).replace(/^job\s+/i, "");
 }
@@ -115,19 +96,6 @@ function stringList(value: unknown): string[] {
     return value.length === 1 && value[0] === "null" ? [] : (value as string[]);
 }
 
-function resultText(result: { content: unknown }): string {
-    return textParts(result.content).join("\n");
-}
-
-/** Isolated jobs append the clone location and a change stat so the orchestrator can apply the work. */
-async function withIsolation(
-    output: string,
-    isolation: IsolationState | undefined,
-    signal?: AbortSignal,
-): Promise<string> {
-    return isolation ? [output, await isolationSummary(isolation, signal)].filter(Boolean).join("\n\n") : output;
-}
-
 /** Status icon, identity, and the muted detail line: the row the widget and delegate_list both show. */
 function jobRow(theme: Theme, job: InspectJob, now: number): string {
     return `${statusText(theme, job.status)} ${jobIdentity(theme, job)} ${theme.fg("muted", jobLine(job, elapsedMs(job, now)))}`;
@@ -137,8 +105,10 @@ export default function (pi: ExtensionAPI) {
     const store = createJobStore(pi.appendEntry);
     // A cancelled child can outlive its job row; a revive waits for it so two children never share a pinned session.
     const exiting = new Map<string, Promise<void>>();
-    // A clone an apply or discard owns: a revive that waited on the same exiting child must not spawn into it.
+    // A clone an apply, a discard or an empty drop owns: a revive that waited on the same exiting child must not spawn into it.
     const closing = new Set<string>();
+    // Jobs whose revive is still launching, so a second revive does not rebuild a dropped job's clone under the first.
+    const reviving = new Set<string>();
 
     // One warning per alias per session: an unset alias must not nag on every delegate call.
     const warnedAliases = new Set<string>();
@@ -180,16 +150,6 @@ export default function (pi: ExtensionAPI) {
         return job ? jobIdentity(theme, job) : theme.fg("muted", id || "…");
     }
 
-    /** The renderCall shared by every delegate tool: identity plus an optional payload. */
-    function callRenderer(
-        toolName: string,
-        identity: (args: any, theme: Theme) => string,
-        payload: (args: any) => string = () => "",
-    ) {
-        return (args: any, theme: Theme, context: RenderContext) =>
-            toolLayout(toolName, identity(args, theme), payload(args), theme, context.expanded, context.keyHint);
-    }
-
     /** The job-id tools all identify the job the same way. */
     function idCall(toolName: string, payload: (args: any) => string = () => "") {
         return callRenderer(toolName, (args, theme) => jobTarget(args?.id, theme), payload);
@@ -205,19 +165,21 @@ export default function (pi: ExtensionAPI) {
         const isolation = job.isolation;
         if (!isolation)
             throw new Error(
-                job.cloneClosed
-                    ? `The clone of delegate job "${id}" was already applied or discarded.`
-                    : `Delegate job "${id}" did not run in an isolated clone.`,
+                job.cloneClosed === "empty"
+                    ? `The clone of delegate job "${id}" had no changes, so it was removed when the job finished.`
+                    : job.cloneClosed
+                      ? `The clone of delegate job "${id}" was already applied or discarded.`
+                      : `Delegate job "${id}" did not run in an isolated clone.`,
             );
         return { job, isolation };
     }
 
     /** Closing a clone is a clone-wide operation: every job id that ran in it stops pointing at it. */
-    async function closeClone(isolation: IsolationState) {
+    async function closeClone(isolation: IsolationState, closed: NonNullable<InspectJob["cloneClosed"]>) {
         await removeClone(isolation);
         for (const shared of jobsInClone(isolation.clone)) {
             shared.isolation = undefined;
-            shared.cloneClosed = true;
+            shared.cloneClosed = closed;
             store.save(shared);
         }
     }
@@ -231,9 +193,9 @@ export default function (pi: ExtensionAPI) {
         for (const job of jobsInClone(isolation.clone)) await waitForExit(job.id);
     }
 
-    /** The refusal for a clone an apply or discard owns. */
+    /** The refusal for a clone an apply, a discard or an empty drop owns. */
     function closingError(clone: string) {
-        return new Error(`The clone at ${clone} is being applied or discarded; wait for it to finish.`);
+        return new Error(`The clone at ${clone} is being applied, discarded or removed; wait for it to finish.`);
     }
 
     /** Claims the clone before waiting; on success the mark stays as the tombstone a waiting revive checks. */
@@ -292,10 +254,34 @@ export default function (pi: ExtensionAPI) {
         }
     }
 
+    /**
+     * The clone lines for a report: the location and change stat the orchestrator applies from, or the fact
+     * that a clone no delegate wrote to was dropped rather than left for a delegate_discard call.
+     */
+    async function settleIsolation(job: DelegateJob, signal?: AbortSignal): Promise<string> {
+        const { isolation } = job;
+        if (!isolation) return "";
+        const stat = await cloneStat(isolation, signal);
+        const location = `Isolated clone: ${isolation.clone}`;
+        if (stat === undefined) return location;
+        if (stat) return `${location}\n\nChanges in this clone:\n${stat}`;
+        // A refused claim means an apply, a discard or another job owns the clone; its own result says what became of it.
+        try {
+            await claimClone(isolation, () => closeClone(isolation, "empty"));
+        } catch {
+            return location;
+        }
+        // Unlike an applied or discarded clone, this path comes back when the job is revived.
+        closing.delete(isolation.clone);
+        job.isolation = undefined;
+        return `Isolated clone ${isolation.clone} had no changes, so it was removed.`;
+    }
+
     async function finishJob(ctx: ExtensionContext, job: DelegateJob, output?: string, error?: string) {
         if (!store.finish(job, error ? "failed" : "done", error ? `Error: ${error}` : undefined)) return;
         syncTicker(ctx);
         refreshWidget(ctx);
+        const cloneLines = await settleIsolation(job);
         const report: DelegateReport = {
             id: job.id,
             agent: job.agent,
@@ -304,7 +290,7 @@ export default function (pi: ExtensionAPI) {
             contextTokens: job.contextTokens,
             contextWindow: job.contextWindow,
             elapsedMs: elapsedMs(job),
-            output: await withIsolation(output ?? "", job.isolation),
+            output: [output ?? "", cloneLines].filter(Boolean).join("\n\n"),
             error,
             isolation: job.isolation,
         };
@@ -448,8 +434,10 @@ export default function (pi: ExtensionAPI) {
             try {
                 const output = await run.done;
                 store.finish(job, "done");
+                const cloneLines = await settleIsolation(job, signal);
+                details.isolation = job.isolation;
                 return {
-                    content: [{ type: "text" as const, text: await withIsolation(output, job.isolation, signal) }],
+                    content: [{ type: "text" as const, text: [output, cloneLines].filter(Boolean).join("\n\n") }],
                     details,
                 };
             } catch (error) {
@@ -606,7 +594,7 @@ export default function (pi: ExtensionAPI) {
             "Write `delegate`'s `task` as a self-contained brief: the goal and why it matters, what you know (paths, symbols, errors), scope and constraints, and whether to edit or only report.",
             "Every delegate already reports the files it changed, each verification command with its result, and what remains unverified, in the format its agent's prompt sets; the brief asks only for what to return beyond that (length, path:line evidence).",
             "Pass in `delegate`'s `skills` every skill whose description covers any part of the brief, side tasks included; when unsure, pass it. Name a skill there instead of restating its rules in the brief.",
-            "Start every independent delegate before waiting on any, ideally in one message; run concurrent jobs that edit or verify the same tree with `isolated: true`, and stay outside running delegates' scopes.",
+            "Start every independent delegate before waiting on any, ideally in one message; run concurrent jobs that edit the same tree with `isolated: true`, and stay outside running delegates' scopes.",
             "When a delegate report is the next dependency, end your turn with a brief waiting status; its completion wakes you. Use delegate_list only for a one-time status check.",
             "Before calling work done, read every required report and verify its evidence instead of repeating its searches: check the files it names against the applied stat, and open only the cited lines you act on. If a report falls short, delegate a follow-up that names the gap.",
             "For non-trivial work, have a reviewer check the whole change against a base you name in its brief, and steer the same reviewer to re-check fixes. When findings keep tracing back to one root cause or to the approach, by the third round write the spec the code must meet and brief a fresh delegate to rebuild from it; when that spec depends on what the user wants, bring the choice to them.",
@@ -758,24 +746,33 @@ export default function (pi: ExtensionAPI) {
             await waitForExit(id);
             const prior = store.findOrThrow(id);
             // A parallel apply/discard can close the clone while we wait; re-check before spawning in the main tree.
-            if (prior.cloneClosed)
+            if (prior.cloneClosed && prior.cloneClosed !== "empty")
                 throw new Error(
                     `The isolated clone of delegate job "${id}" was already applied or discarded; delegate_steer cannot continue it. Start a fresh delegate with a condensed brief instead.`,
                 );
             const agent = agentByName(ctx.cwd, prior.agent, ctx.isProjectTrusted(), pi.getSettings());
-            return runDelegate(
-                ctx,
-                agent,
-                prior,
-                {
-                    description: prior.description,
-                    model: model ?? prior.model,
-                    isolated: Boolean(prior.isolation),
-                },
-                prior.task,
-                signal,
-                rawParams.message,
-            );
+            // A revive of a dropped job rebuilds its clone before the spawn check, so a second one must not rebuild it under the first.
+            if (reviving.has(id))
+                throw new Error(`Delegate job "${id}" is already running; wait for it or cancel it first.`);
+            reviving.add(id);
+            try {
+                return await runDelegate(
+                    ctx,
+                    agent,
+                    prior,
+                    {
+                        description: prior.description,
+                        model: model ?? prior.model,
+                        // A clone dropped for having no changes comes back fresh from the current main tree, so the job keeps its isolation.
+                        isolated: Boolean(prior.isolation) || prior.cloneClosed === "empty",
+                    },
+                    prior.task,
+                    signal,
+                    rawParams.message,
+                );
+            } finally {
+                reviving.delete(id);
+            }
         },
 
         renderCall: idCall("delegate_steer", (args) => argText(args?.message)),
@@ -848,7 +845,7 @@ export default function (pi: ExtensionAPI) {
             }
             const stat = result.kind === "applied" ? `\n${result.stat}` : "";
             const capped = result.kind === "applied" ? capDiff(result.diff) : { diff: undefined, note: undefined };
-            await closeClone(isolation);
+            await closeClone(isolation, "applied");
             return {
                 content: [
                     {
@@ -896,7 +893,7 @@ export default function (pi: ExtensionAPI) {
         async execute(_toolCallId, rawParams, _signal, _onUpdate, _ctx) {
             const id = jobId(rawParams.id);
             const { job, isolation } = clonedJob(id);
-            await claimClone(isolation, () => closeClone(isolation));
+            await claimClone(isolation, () => closeClone(isolation, "discarded"));
             return {
                 content: [
                     {

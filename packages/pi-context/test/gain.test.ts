@@ -72,7 +72,7 @@ describe("/gain", () => {
         ]);
         writeFileSync(gainFile, '{"time":4,"cwd\n', { flag: "a" });
         assert.deepEqual(await gainReport(commands), {
-            message: "Tokens saved\n  prune  13.1K\n  rtk    2.0K\n  total  15.1K",
+            message: "Tokens saved\n  prune  13k\n  rtk    2.0k\n  total  15k",
             level: "info",
         });
     });
@@ -84,7 +84,7 @@ describe("/gain", () => {
                 : result(0, JSON.stringify({ summary: { total_saved: 2000 } })),
         );
         assert.deepEqual(await gainReport(installed.commands), {
-            message: "Tokens saved\n  rtk    2.0K\n  total  2.0K",
+            message: "Tokens saved\n  rtk    2.0k\n  total  2.0k",
             level: "info",
         });
     });
@@ -106,7 +106,7 @@ describe("/gain", () => {
         );
     });
 
-    it("shows n/a for a failing report and leaves it out of the total", async () => {
+    it("shows - for a failing report and leaves it out of the total", async () => {
         const { commands, pi } = host(rtkExec(result(127)));
         const gain = registerGain(pi);
         gain.record("prune", 100);
@@ -115,7 +115,7 @@ describe("/gain", () => {
         });
         writeFlushed([{ time: 1, source: "prune", tokens: 1000 }]);
         assert.deepEqual(await gainReport(commands), {
-            message: "Tokens saved\n  prune  1.1K\n  rtk    n/a\n  total  1.1K",
+            message: "Tokens saved\n  prune  1.1k\n  rtk    -\n  total  1.1k",
             level: "info",
         });
     });

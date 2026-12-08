@@ -2,7 +2,8 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { SessionManager, type MessageEndEvent } from "@earendil-works/pi-coding-agent";
-import { answerTokens, limitOutput, textParts, usageTokens } from "./format.ts";
+import { textParts } from "@deathbeam/pi-shared";
+import { answerTokens, limitOutput, usageTokens } from "./format.ts";
 
 type Child = ChildProcessWithoutNullStreams;
 

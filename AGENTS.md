@@ -6,7 +6,7 @@ Monorepo of pi extensions. Each `packages/<name>/` is published to npm on its ow
 
 - `index.ts` is the extension entry and the only file `pi.extensions` names. Put code in `src/` once it outgrows one file.
 - List every shipped path in `package.json` `files`. Add `src`, `prompts` or `agents` there when you create them; `test` stays unpublished.
-- Packages share no code. Copy a small helper into the package that needs it rather than importing across packages.
+- A helper with two or more callers lives in `packages/pi-shared`: a plain library, not a pi package (no `pi` key, stateless, pi packages as `peerDependencies`), imported through `dependencies` at `^0.x`. A breaking change there is a major bump plus a release of every importer; `publish.sh` publishes it first.
 - Add a new package's `index.ts` to the root `package.json` `pi.extensions` too.
 - Each package README documents its tools, config and env vars. Keep it current with user-visible changes.
 

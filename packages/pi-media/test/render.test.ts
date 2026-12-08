@@ -4,7 +4,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { afterAll, describe, it } from "vitest";
 import { cleanupTempDirs, getSettings, setMedia, tempDir } from "./helpers.ts";
-import index, { hardBreaks } from "../index.ts";
+import index from "../index.ts";
 
 const project = tempDir("pi-media-project-");
 const tools: Record<string, any> = {};
@@ -46,13 +46,6 @@ describe("image_generate renderCall", () => {
         const rows = render("   ");
         assert.equal(rows.length, 1);
         assert.match(rows[0].trim(), /^image_generate inferhub/);
-    });
-});
-
-describe("hardBreaks", () => {
-    it("turns a lone newline into a hard break, but not inside a fence", () => {
-        assert.equal(hardBreaks("a\nb"), "a  \nb");
-        assert.equal(hardBreaks("```\na\nb\n```"), "```\na\nb\n```");
     });
 });
 

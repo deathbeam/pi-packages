@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeAll, beforeEach, describe, it } from "vitest";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import extension, { hardBreaks } from "../index.ts";
+import extension from "../index.ts";
 
 const realFetch = globalThis.fetch;
 const calls: { url: string; init: any }[] = [];
@@ -183,12 +183,6 @@ describe("pi-keenable", () => {
         });
     });
 
-    describe("hardBreaks", () => {
-        it("turns a lone newline into a hard break, but not inside a fence", () => {
-            assert.equal(hardBreaks("a\nb"), "a  \nb");
-            assert.equal(hardBreaks("```\na\nb\n```"), "```\na\nb\n```");
-        });
-    });
     describe("resultView", () => {
         // pi renders every component every frame, so a view keeps its rows until the width changes.
         it("reuses a frame's rows until the width changes", () => {

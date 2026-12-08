@@ -51,7 +51,7 @@ Explore the codebase and report relevant paths.
 - `description` is required.
 - `tools` is optional, a comma-separated list of tool names. Defaults to the session tools.
 - `model` is optional, an alias name or a `provider/model[:thinking]` id. Defaults to the session model.
-- `isolated` is optional and defaults to `false`. The `isolated` parameter on a `delegate` call does the same: the delegate runs in its own git clone at `.pi/worktrees/<job id>`, starting from the working tree including uncommitted changes. `delegate_apply` merges the clone back as uncommitted changes, `delegate_discard` drops it, and `clone: <job id>` lets a later delegate share it for review, tests, or follow-up work.
+- `isolated` is optional and defaults to `false`: the delegate works in its own git clone at `.pi/worktrees/<job id>`, a copy of the working tree with uncommitted changes included, so it never touches your files. `delegate_apply` brings its changes back, `delegate_discard` drops them, and a clone the delegate left unchanged is removed on its own. `clone: <job id>` lets a later delegate work in the same clone.
 
 ## Development
 

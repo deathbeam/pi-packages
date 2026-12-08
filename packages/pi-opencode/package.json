@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-opencode",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "description": "OpenCode models through the built-in opencode provider for Pi",
   "type": "module",
   "license": "MIT",
@@ -21,6 +21,9 @@
     "extensions": [
       "./index.ts"
     ]
+  },
+  "dependencies": {
+    "@deathbeam/pi-shared": "^0.0.1"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",

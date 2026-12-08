@@ -3,23 +3,14 @@
 import { homedir } from "node:os";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { formatCost, formatTokens } from "@deathbeam/pi-shared";
 import type { GroupMode, GroupRow, Stats } from "./usage.ts";
 
 const BAR_CELLS = 8;
 
-export function formatCost(cost: number): string {
-    if (cost === 0) return "$0.00";
-    if (cost < 0.01) return `$${cost.toFixed(4)}`;
-    if (cost < 100) return `$${cost.toFixed(2)}`;
-    return `$${Math.round(cost).toLocaleString("en-US")}`;
-}
-
-export function formatTokens(count: number): string {
-    if (count === 0) return "-";
-    if (count < 1000) return String(count);
-    if (count < 1_000_000) return `${(count / 1000).toFixed(count < 10_000 ? 1 : 0)}k`;
-    if (count < 1_000_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
-    return `${(count / 1_000_000_000).toFixed(1)}B`;
+/** A cache token count, or the dash hitPct shows when the provider has no prompt caching. */
+export function cacheTokens(count: number): string {
+    return count ? formatTokens(count) : "-";
 }
 
 /** Cache reads as a share of the whole input, colored by how much of the session the cache carried. */

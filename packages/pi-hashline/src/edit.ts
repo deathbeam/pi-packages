@@ -1,3 +1,4 @@
+import { moreLines } from "@deathbeam/pi-shared";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { renderDiff, withFileMutationQueue, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
@@ -294,21 +295,13 @@ async function executeEditPipeline(
 }
 
 /** Collapse the diff but never hide warnings. */
-function capDiffPreview(
-    diff: string,
-    expanded: boolean,
-    theme: Pick<Theme, "fg">,
-    keyHint: KeybindingHints["keyHint"],
-): string {
+function capDiffPreview(diff: string, expanded: boolean, theme: Theme, keyHint: KeybindingHints["keyHint"]): string {
     const lines = diff.split("\n");
     if (expanded || lines.length <= COLLAPSED_DIFF_LINES) {
         return diff;
     }
     const remaining = lines.length - COLLAPSED_DIFF_LINES;
-    return [
-        ...lines.slice(0, COLLAPSED_DIFF_LINES),
-        `${theme.fg("muted", `... (${remaining} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
-    ].join("\n");
+    return [...lines.slice(0, COLLAPSED_DIFF_LINES), moreLines(theme, remaining, keyHint)].join("\n");
 }
 
 function buildEditToolDefinition(): EditToolDefinition {

@@ -25,8 +25,8 @@ export type InspectJob = {
     isolation?: IsolationState;
     /** Usage totals captured at finish: a restored transcript can drop pre-compaction messages. */
     usage?: JobUsage;
-    /** Set once an isolated job's clone was applied or discarded, so a steer revive refuses instead of rerunning in the main tree. */
-    cloneClosed?: boolean;
+    /** How the clone closed: "applied" or "discarded" by the orchestrator, so a steer must refuse the job, or "empty" when nothing was written to it, so a steer revives it into a fresh clone. */
+    cloneClosed?: "applied" | "discarded" | "empty";
 };
 
 export type DelegateJob = InspectJob & {

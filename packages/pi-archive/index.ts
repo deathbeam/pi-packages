@@ -2,7 +2,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { ExtensionAPI, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
+import { callArg, formatSearchCall, moreLines } from "@deathbeam/pi-shared";
+import type { ExtensionAPI, SessionManager } from "@earendil-works/pi-coding-agent";
 import { Container, Spacer, Text, TruncatedText } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
@@ -373,27 +374,6 @@ function matchLabel(m: ArchiveMatch): string {
     return m.currentSession ? "this session" : m.sameProject ? "other session in this project" : m.project;
 }
 
-/** Absent, null and the literal "null" strict models send all mean "not set". */
-function callArg(value: unknown): string | undefined {
-    if (typeof value === "number") return String(value);
-    return typeof value === "string" && value !== "" && value !== "null" ? value : undefined;
-}
-
-function formatSearchCall(args: any, theme: Theme): string {
-    const query = callArg(args?.query);
-    const session = callArg(args?.session);
-    const limit = callArg(args?.limit);
-    const perSession = callArg(args?.perSession);
-    const offset = callArg(args?.offset);
-    let text = theme.fg("toolTitle", theme.bold("search_archive"));
-    if (query !== undefined) text += " " + theme.fg("accent", `"${query}"`);
-    if (session !== undefined) text += theme.fg("toolOutput", ` in ${session}`);
-    if (limit !== undefined) text += theme.fg("toolOutput", ` limit ${limit}`);
-    if (perSession !== undefined) text += theme.fg("toolOutput", ` per session ${perSession}`);
-    if (offset !== undefined) text += theme.fg("toolOutput", ` offset ${offset}`);
-    return text;
-}
-
 export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "search_archive",
@@ -435,7 +415,14 @@ export default function (pi: ExtensionAPI) {
         }),
         renderCall(args, theme, context) {
             const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);
-            text.setText(formatSearchCall(args, theme));
+            text.setText(
+                formatSearchCall(theme, "search_archive", callArg(args?.query), [
+                    ["in", callArg(args?.session)],
+                    ["limit", callArg(args?.limit)],
+                    ["per session", callArg(args?.perSession)],
+                    ["offset", callArg(args?.offset)],
+                ]),
+            );
             return text;
         },
         renderResult(result, { expanded }, theme, context) {
@@ -479,13 +466,7 @@ export default function (pi: ExtensionAPI) {
             for (const line of shown)
                 container.addChild(expanded ? new Text(line, 0, 0) : new TruncatedText(line, 0, 0));
             if (lines.length > shown.length)
-                container.addChild(
-                    new Text(
-                        `${theme.fg("muted", `... (${lines.length - shown.length} more lines,`)} ${context.keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
-                        0,
-                        0,
-                    ),
-                );
+                container.addChild(new Text(moreLines(theme, lines.length - shown.length, context.keyHint), 0, 0));
             if (warnings.length)
                 container.addChild(new Text(theme.fg("warning", `[Truncated: ${warnings.join(", ")}]`), 0, 0));
             return container;

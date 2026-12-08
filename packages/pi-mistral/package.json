@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-mistral",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "description": "Mistral models through the built-in mistral provider for Pi, billed to the Vibe allowance",
   "type": "module",
   "license": "MIT",
@@ -21,6 +21,9 @@
     "extensions": [
       "./index.ts"
     ]
+  },
+  "dependencies": {
+    "@deathbeam/pi-shared": "^0.0.1"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",

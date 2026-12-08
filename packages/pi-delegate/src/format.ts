@@ -2,25 +2,17 @@ import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cappedRows, formatCost, formatTokens, markdownRows, textParts } from "@deathbeam/pi-shared";
 import {
     calculateContextTokens,
     DEFAULT_MAX_BYTES,
     DEFAULT_MAX_LINES,
     formatSize,
-    getMarkdownTheme,
     truncateHead,
     type KeybindingHints,
     type Theme,
 } from "@earendil-works/pi-coding-agent";
-import {
-    type Component,
-    Container,
-    Markdown,
-    Spacer,
-    Text,
-    TruncatedText,
-    truncateToWidth,
-} from "@earendil-works/pi-tui";
+import { type Component, Container, Text } from "@earendil-works/pi-tui";
 import type { IsolationState } from "./isolation.ts";
 import type { DelegateJob, InspectJob, JobStatus } from "./store.ts";
 
@@ -110,14 +102,6 @@ export function formatTools(tools: string[]): string {
     return tools.join(", ") || "none";
 }
 
-function formatTokens(count: number): string {
-    if (count < 1000) return String(count);
-    if (count < 10000) return `${(count / 1000).toFixed(1)}k`;
-    if (count < 1000000) return `${Math.round(count / 1000)}k`;
-    if (count < 10000000) return `${(count / 1000000).toFixed(1)}M`;
-    return `${Math.round(count / 1000000)}M`;
-}
-
 export function formatDuration(ms: number): string {
     const seconds = Math.max(0, Math.floor(ms / 1000));
     if (seconds < 60) return `${seconds}s`;
@@ -179,7 +163,7 @@ export function usageLine(theme: Theme, usage: JobUsage, contextWindow?: number)
     if (usage.cacheWrite) parts.push(`W${formatTokens(usage.cacheWrite)}`);
     if ((usage.cacheRead > 0 || usage.cacheWrite > 0) && usage.cacheHit !== undefined)
         parts.push(`CH${usage.cacheHit.toFixed(1)}%`);
-    if (usage.cost) parts.push(`$${usage.cost.toFixed(3)}`);
+    if (usage.cost) parts.push(formatCost(usage.cost));
     const window = contextWindow ?? 0;
     const percent = window && usage.contextTokens !== undefined ? (usage.contextTokens / window) * 100 : undefined;
     const context =
@@ -229,11 +213,6 @@ export function toolCallDetail(toolName: string, args: unknown): string {
     }
 }
 
-/** Caps a preview at `maxLines`; callers report the hidden count their own way. */
-export function capLines<T>(lines: readonly T[], maxLines: number): { shown: T[]; hidden: number } {
-    return { shown: lines.slice(0, maxLines), hidden: Math.max(0, lines.length - maxLines) };
-}
-
 /** The report the cap hid, so the model can `read` it instead of losing it; the temp dir is where pi keeps its own tool output. */
 function saveFullOutput(text: string): string {
     const path = join(tmpdir(), `pi-delegate-report-${randomBytes(8).toString("hex")}.txt`);
@@ -267,15 +246,6 @@ export function limitOutput(text: string): string {
 export function capDiff(text: string): { diff: string; note?: string } {
     const { text: diff, note } = capText(text, false);
     return note ? { diff, note } : { diff };
-}
-
-export function textParts(content: unknown): string[] {
-    if (typeof content === "string") return [content];
-    if (!Array.isArray(content)) return [];
-    return content
-        .map((part) => (part && typeof part === "object" ? (part as { type?: string; text?: string }) : {}))
-        .filter((part) => part.type === "text" && typeof part.text === "string")
-        .map((part) => part.text!);
 }
 
 export function resultPreview(result: unknown, maxChars = 120): string | undefined {
@@ -379,59 +349,6 @@ export function resultFallback(body: string, theme: Theme, isError: boolean): Te
     return new Text(`\n${mark} ${theme.fg(isError ? "error" : "toolOutput", body || "(no output)")}`, 0, 0);
 }
 
-/** pi's built-in expand hint; callers place it on its own row, so it carries no leading newline. */
-export function moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints["keyHint"]): string {
-    return `${theme.fg("muted", `... (${hidden} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
-}
-
-/** Markdown joins single-newline lines into one paragraph, so each such break becomes a hard one. */
-export function hardBreaks(text: string): string {
-    const lines = text.split("\n");
-    let fenced = false;
-    return lines
-        .map((line, index) => {
-            const fence = /^\s*(```|~~~)/.test(line);
-            const block = fenced || fence || /^\s*([-*+]|\d+\.)\s/.test(line) || /^\s*#/.test(line);
-            if (fence) fenced = !fenced;
-            return block || !lines[index + 1] ? line : `${line}  `;
-        })
-        .join("\n");
-}
-
-function markdownRows(text: string, width: number): string[] {
-    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
-        .render(Math.max(1, width))
-        .map((line) => line.trimEnd());
-}
-
-/** Rows that depend on nothing but the width: pi renders every component every frame, so compute them once. */
-function widthMemo(rows: (width: number) => string[]): Component {
-    let memo: { width: number; lines: string[] } | undefined;
-    return {
-        render: (width) => {
-            if (memo?.width !== width) memo = { width, lines: rows(width) };
-            return memo.lines;
-        },
-        invalidate() {
-            memo = undefined;
-        },
-    };
-}
-
-/** A body capped to `maxLines` rows, rendered once per width: render() runs every frame and a body can be long. */
-export function cappedRows(
-    body: (width: number) => readonly string[],
-    maxLines: number,
-    theme: Theme,
-    keyHint: KeybindingHints["keyHint"],
-): Component {
-    return widthMemo((width) => {
-        // Wrapping turns one long line into many, so the cap counts rendered rows.
-        const { shown, hidden } = capLines(body(width), maxLines);
-        return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, keyHint), width)] : shown;
-    });
-}
-
 export function appendOutput(
     container: Container,
     body: string,
@@ -442,32 +359,6 @@ export function appendOutput(
     container.addChild(
         cappedRows((width) => markdownRows(body, width), expanded ? Infinity : COLLAPSED_OUTPUT_LINES, theme, keyHint),
     );
-}
-
-export function toolLayout(
-    toolName: string,
-    identity: string,
-    payload: string,
-    theme: Theme,
-    expanded: boolean,
-    keyHint: KeybindingHints["keyHint"],
-): Component {
-    const container = new Container();
-    if (toolName)
-        container.addChild(
-            new TruncatedText(`${theme.fg("toolTitle", theme.bold(toolName))}${identity ? ` ${identity}` : ""}`),
-        );
-    if (!payload.trim()) return container;
-    if (toolName) container.addChild(new Spacer(1));
-    container.addChild(
-        cappedRows(
-            (width) => markdownRows(payload, width),
-            expanded ? Infinity : COLLAPSED_OUTPUT_LINES,
-            theme,
-            keyHint,
-        ),
-    );
-    return container;
 }
 
 export function resultHeader(

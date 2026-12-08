@@ -1,7 +1,7 @@
 import type { Api, ImageContent, Model } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext, KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
-import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import { type Component, Container, Markdown, Spacer, TruncatedText, truncateToWidth } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Container, Spacer, TruncatedText } from "@earendil-works/pi-tui";
+import { cappedRows, dropNullOptionals, markdownRows } from "@deathbeam/pi-shared";
 import { Type } from "typebox";
 import { checkOutputPath, saveMedia, splitModel, writeMedia } from "./src/generate.ts";
 import { generateImages, imageKey, readInputImage } from "./src/images.ts";
@@ -70,64 +70,11 @@ function describeImage(ctx: ExtensionContext, model: Model<Api>, block: ImageCon
     return description;
 }
 
-/** Markdown joins single-newline lines into one paragraph, so each such break becomes a hard one. */
-export function hardBreaks(text: string): string {
-    const lines = text.split("\n");
-    let fenced = false;
-    return lines
-        .map((line, index) => {
-            const fence = /^\s*(```|~~~)/.test(line);
-            const block = fenced || fence || /^\s*([-*+]|\d+\.)\s/.test(line) || /^\s*#/.test(line);
-            if (fence) fenced = !fenced;
-            return block || !lines[index + 1] ? line : `${line}  `;
-        })
-        .join("\n");
-}
-
-/** pi's built-in expand hint; callers place it on its own row, so it carries no leading newline. */
-function moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints["keyHint"]): string {
-    return `${theme.fg("muted", `... (${hidden} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
-}
-
-export function markdownRows(text: string, width: number): string[] {
-    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
-        .render(Math.max(1, width))
-        .map((line) => line.trimEnd());
-}
-
-function capLines<T>(lines: readonly T[], max: number): { shown: T[]; hidden: number } {
-    return { shown: lines.slice(0, max), hidden: Math.max(0, lines.length - max) };
-}
-
-/** Rows that depend on nothing but the width: pi renders every component every frame, so compute them once. */
-function widthMemo(rows: (width: number) => string[]): Component {
-    let memo: { width: number; lines: string[] } | undefined;
-    return {
-        render: (width) => {
-            if (memo?.width !== width) memo = { width, lines: rows(width) };
-            return memo.lines;
-        },
-        invalidate() {
-            memo = undefined;
-        },
-    };
-}
-
 function imageContentOf(message: unknown): any[] | undefined {
     const record = message as { role?: unknown; content?: any };
     if (record.role !== "user" && record.role !== "toolResult") return undefined;
     if (!Array.isArray(record.content)) return undefined;
     return record.content.some((block) => block?.type === "image") ? record.content : undefined;
-}
-
-/** Strict models send literal "null" for the optionals they omit; pi rejects it for numbers but passes it through for strings, so drop it here. */
-function dropNulls(params: Record<string, unknown>, keys: string[]): void {
-    for (const key of keys) {
-        const value = params[key];
-        // pi coerces a bare "null" for an array param into ["null"] before execute runs.
-        if (value === null || value === "null" || (Array.isArray(value) && value.length === 1 && value[0] === "null"))
-            delete params[key];
-    }
 }
 
 /** Resolves a configured "provider/model-id" to the endpoint and credentials both generators take. */
@@ -269,7 +216,7 @@ export default function (pi: ExtensionAPI) {
         }),
         async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
             const params = { ...rawParams } as typeof rawParams & Record<string, unknown>;
-            dropNulls(params, ["image", "size", "path"]);
+            dropNullOptionals(params, ["image", "size", "path"]);
             const settings = mediaSettings(pi.getSettings());
             if (!settings.generateImage) {
                 throw new Error(
@@ -318,16 +265,12 @@ export default function (pi: ExtensionAPI) {
             if (!prompt) return container;
             container.addChild(new Spacer(1));
             container.addChild(
-                widthMemo((width) => {
-                    // Wrapping turns one long line into many rows, so the cap counts rendered rows.
-                    const { shown, hidden } = capLines(
-                        markdownRows(prompt, width),
-                        context.expanded ? Infinity : COLLAPSED_LINES,
-                    );
-                    return hidden
-                        ? [...shown, truncateToWidth(moreLines(theme, hidden, context.keyHint), width)]
-                        : shown;
-                }),
+                cappedRows(
+                    (width) => markdownRows(prompt, width),
+                    context.expanded ? Infinity : COLLAPSED_LINES,
+                    theme,
+                    context.keyHint,
+                ),
             );
             return container;
         },
@@ -357,7 +300,7 @@ export default function (pi: ExtensionAPI) {
         }),
         async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
             const params = { ...rawParams } as typeof rawParams & Record<string, unknown>;
-            dropNulls(params, ["voice", "format", "path"]);
+            dropNullOptionals(params, ["voice", "format", "path"]);
             const settings = mediaSettings(pi.getSettings());
             if (!settings.generateSpeech) {
                 throw new Error(

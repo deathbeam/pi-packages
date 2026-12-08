@@ -4,13 +4,13 @@ import { dirname, join } from "node:path";
 import type { ExtensionAPI, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
+import { formatCost, formatTokens } from "@deathbeam/pi-shared";
 import {
+    cacheTokens,
     clip,
     deltaText,
     displayName,
     fitLabel,
-    formatCost,
-    formatTokens,
     hitPct,
     padWidth,
     ratePct,
@@ -75,7 +75,7 @@ const COLUMNS: Column[] = [
     { label: "In", width: 7, cell: (s) => formatTokens(s.input) },
     { label: "Out", width: 7, cell: (s) => formatTokens(s.output) },
     // Cost already prices read/write differently; one combined token column is enough.
-    { label: "Cache", width: 7, cell: (s) => formatTokens(s.cacheRead + s.cacheWrite) },
+    { label: "Cache", width: 7, cell: (s) => cacheTokens(s.cacheRead + s.cacheWrite) },
     { label: "Hit%", width: 5, cell: (s, _r, _t, _row, theme) => hitPct(s, theme) },
     // One decimal keeps the usual sub-1% failure rates readable instead of a wall of 0%.
     { label: "Abort%", width: 6, cell: (s, requests, _t, _row, theme) => ratePct(s.aborts, requests, theme, 5, 1) },

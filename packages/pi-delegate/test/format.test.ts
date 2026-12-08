@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync, rmSync } from "node:fs";
 import { afterAll, describe, it } from "vitest";
 import { DEFAULT_MAX_BYTES, renderDiff } from "@earendil-works/pi-coding-agent";
+import { cappedRows, hardBreaks } from "@deathbeam/pi-shared";
 import {
     appendOutput,
     capDiff,
-    cappedRows,
     COLLAPSED_OUTPUT_LINES,
-    hardBreaks,
     jobLine,
     limitOutput,
     piDiff,
@@ -189,27 +188,27 @@ describe("usageLine", () => {
     };
 
     it("formats the totals like pi's footer", () => {
-        assert.equal(usageLine(bare, usage, 1000000), "↑16 ↓4.3k R73k W26k CH73.7% $0.231 94.6%/1.0M");
+        assert.equal(usageLine(bare, usage, 1000000), "↑16 ↓4.3k R73k W26k CH73.7% $0.23 94.6%/1.0M");
     });
 
     it("colors the context percent past pi's thresholds", () => {
         const { theme, colored } = themeStub();
         const job = (contextTokens: number) => usageLine(theme, { ...usage, contextTokens }, 1000000);
 
-        assert.equal(job(500000), "↑16 ↓4.3k R73k W26k CH73.7% $0.231 50.0%/1.0M");
+        assert.equal(job(500000), "↑16 ↓4.3k R73k W26k CH73.7% $0.23 50.0%/1.0M");
         assert.equal(colored.length, 0);
-        assert.equal(job(800000), "↑16 ↓4.3k R73k W26k CH73.7% $0.231 80.0%/1.0M");
+        assert.equal(job(800000), "↑16 ↓4.3k R73k W26k CH73.7% $0.23 80.0%/1.0M");
         assert.deepEqual(colored.at(-1), ["warning", "80.0%/1.0M"]);
-        assert.equal(job(950000), "↑16 ↓4.3k R73k W26k CH73.7% $0.231 95.0%/1.0M");
+        assert.equal(job(950000), "↑16 ↓4.3k R73k W26k CH73.7% $0.23 95.0%/1.0M");
         assert.deepEqual(colored.at(-1), ["error", "95.0%/1.0M"]);
     });
 
     it("shows an unknown percent as ? like pi", () => {
         assert.equal(
             usageLine(bare, { ...usage, contextTokens: undefined }, 1000000),
-            "↑16 ↓4.3k R73k W26k CH73.7% $0.231 ?/1.0M",
+            "↑16 ↓4.3k R73k W26k CH73.7% $0.23 ?/1.0M",
         );
-        assert.equal(usageLine(bare, { ...usage, contextTokens: 5 }), "↑16 ↓4.3k R73k W26k CH73.7% $0.231 ?/0");
+        assert.equal(usageLine(bare, { ...usage, contextTokens: 5 }), "↑16 ↓4.3k R73k W26k CH73.7% $0.23 ?/0");
     });
 });
 

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
+import { catalogRefresh } from "@deathbeam/pi-shared";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 type FreeModel = { provider: string; id: string; api: string; cost: { input: number; output: number } };
@@ -169,14 +170,12 @@ export default function (pi: ExtensionAPI): void {
             });
         },
         // pi calls this offline first, to restore what the last fetch persisted, then with network.
-        refreshModels: async (context) => {
-            const builtin = getBuiltinModels("opencode");
-            const stored = context.stored?.models.map(({ provider: _provider, ...model }) => model);
-            if (!context.allowNetwork || context.signal.aborted) return stored?.length ? stored : builtin;
-            const key = context.credential?.type === "api_key" ? context.credential.key : undefined;
-            const models = [...builtin, ...(await fetchUnknownModels(key, context.signal, builtin))];
-            await context.publish({ persist: { models, checkedAt: Date.now() } });
-            return models;
-        },
+        refreshModels: catalogRefresh({
+            fallback: () => getBuiltinModels("opencode"),
+            fetch: async (key, signal) => {
+                const builtin = getBuiltinModels("opencode");
+                return [...builtin, ...(await fetchUnknownModels(key, signal, builtin))];
+            },
+        }),
     });
 }

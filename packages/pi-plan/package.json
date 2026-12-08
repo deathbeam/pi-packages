@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-plan",
-  "version": "0.0.19",
+  "version": "0.0.20",
   "description": "Structured plans with tasks, dependencies and a full-screen plan inspector",
   "type": "module",
   "license": "MIT",
@@ -37,5 +37,8 @@
     "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*"
+  },
+  "dependencies": {
+    "@deathbeam/pi-shared": "^0.0.1"
   }
 }

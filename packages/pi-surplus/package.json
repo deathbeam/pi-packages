@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-surplus",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "Surplus Intelligence provider with a live model catalog for Pi",
   "type": "module",
   "license": "MIT",
@@ -21,6 +21,9 @@
     "extensions": [
       "./index.ts"
     ]
+  },
+  "dependencies": {
+    "@deathbeam/pi-shared": "^0.0.1"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",

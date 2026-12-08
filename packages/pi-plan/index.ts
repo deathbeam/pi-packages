@@ -1,10 +1,9 @@
 import { StringEnum } from "@earendil-works/pi-ai";
 import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { argText, callRenderer, dropNullOptionals } from "@deathbeam/pi-shared";
 import {
-    argText,
     blocks,
-    callRenderer,
     changeView,
     listView,
     markdownView,
@@ -33,14 +32,6 @@ import {
     type PlanStatus,
     type PlanTask,
 } from "./src/store.ts";
-
-/** Strict models inject literal "null" for optional params they omit; drop it from those only. */
-function withoutNulls<T extends Record<string, unknown>>(params: T, optionals: readonly (keyof T & string)[]): T {
-    const copy: Record<string, unknown> = { ...params };
-    for (const key of optionals) if (copy[key] === null || copy[key] === "null") delete copy[key];
-    return copy as T;
-}
-
 /** A list arg's ids, or undefined when absent: pi also sends an omitted array as ["null"]. */
 function taskList(value: unknown, field: string): string[] | undefined {
     if (value === undefined) return undefined;
@@ -131,8 +122,8 @@ export default function (pi: ExtensionAPI) {
         }),
         executionMode: "sequential",
 
-        async execute(_toolCallId, rawParams, _signal, _onUpdate, ctx) {
-            const params = withoutNulls(rawParams, ["dependsOn", "status", "notes"]);
+        async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+            dropNullOptionals(params, ["dependsOn", "status", "notes"]);
             const { root, respond, requirePlan } = scoped(ctx, params.plan);
             const plan = requirePlan();
             const id = `t${plan.tasks.length + 1}`;
@@ -208,8 +199,8 @@ export default function (pi: ExtensionAPI) {
         }),
         executionMode: "sequential",
 
-        async execute(_toolCallId, rawParams, _signal, _onUpdate, ctx) {
-            const params = withoutNulls(rawParams, ["task", "status", "note", "title", "goal", "detail", "dependsOn"]);
+        async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+            dropNullOptionals(params, ["task", "status", "note", "title", "goal", "detail", "dependsOn"]);
             const { root, respond, requirePlan } = scoped(ctx, params.plan);
             const plan = requirePlan();
             const title = argText(params.title);
@@ -288,8 +279,8 @@ export default function (pi: ExtensionAPI) {
         }),
         executionMode: "sequential",
 
-        async execute(_toolCallId, rawParams, _signal, _onUpdate, ctx) {
-            const params = withoutNulls(rawParams, ["task"]);
+        async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+            dropNullOptionals(params, ["task"]);
             const { respond, requirePlan } = scoped(ctx, params.plan);
             const plan = requirePlan();
             const task = params.task ? plan.tasks.find((item) => item.id === params.task) : undefined;
@@ -316,8 +307,8 @@ export default function (pi: ExtensionAPI) {
 
         renderCall: callRenderer("plan_list", (args, theme) => (argText(args?.plan) ? planTarget(args, theme) : "")),
 
-        async execute(_toolCallId, rawParams, _signal, _onUpdate, ctx) {
-            const params = withoutNulls(rawParams, ["plan"]);
+        async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+            dropNullOptionals(params, ["plan"]);
             if (params.plan) {
                 const { respond, requirePlan } = scoped(ctx, params.plan);
                 const plan = requirePlan();

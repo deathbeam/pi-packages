@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, readFile, rm, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -127,22 +127,20 @@ export function cloneCwd(iso: IsolationState, cwd: string): string {
     return rel.startsWith("..") ? iso.clone : join(iso.clone, rel);
 }
 
-/** Clone location plus a stat of everything the delegate changed, for the job's report. */
-export async function isolationSummary(iso: IsolationState, signal?: AbortSignal): Promise<string> {
-    const lines = [`Isolated clone: ${iso.clone}`];
+/** The delegate's whole change set against the base as a `git diff --stat`; undefined when git fails or the run is aborted. */
+export async function cloneStat(iso: IsolationState, signal?: AbortSignal): Promise<string | undefined> {
     const indexFile = join(iso.clone, ".git", "pi-delegate-summary-index");
     try {
-        // A scratch index stages uncommitted and untracked changes for the stat without touching the clone's own index.
-        await git(["read-tree", "HEAD"], { cwd: iso.clone, indexFile, signal });
+        // A copy of the clone's own index starts the scratch index, so a file the delegate force-added past a
+        // gitignore counts here exactly as it does for delegate_apply; `add -A` stages the rest without touching the clone's index.
+        await copyFile(join(iso.clone, ".git", "index"), indexFile);
         await git(["add", "-A"], { cwd: iso.clone, indexFile, signal });
-        const stat = (await git(["diff", "--stat", iso.base], { cwd: iso.clone, indexFile, signal })).trimEnd();
-        if (stat) lines.push(`Changes in this clone:\n${stat}`);
+        return (await git(["diff", "--stat", iso.base], { cwd: iso.clone, indexFile, signal })).trimEnd();
     } catch {
-        // The clone may already be applied or gone; the path alone still says where the work lives.
+        return undefined;
     } finally {
         await rm(indexFile, { force: true });
     }
-    return lines.join("\n");
 }
 
 export async function removeClone(iso: IsolationState): Promise<void> {

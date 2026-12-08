@@ -1,3 +1,4 @@
+import { catalogRefresh } from "@deathbeam/pi-shared";
 import type { ExtensionAPI, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 
 type CatalogEntry = {
@@ -93,25 +94,16 @@ export default function (pi: ExtensionAPI) {
         apiKey: "$SURPLUS_API_KEY",
         api: API,
         models: registry,
-        refreshModels: async (context) => {
-            const cached = context.stored?.models.map(({ provider: _provider, ...model }) => model) ?? [];
-            const known = cached.length > 0 ? cached : registry;
-            if (!context.allowNetwork || context.signal.aborted) return known;
-
-            const apiKey = context.credential?.type === "api_key" ? context.credential.key : undefined;
-            registry = await fetchCatalog(apiKey, context.signal);
-            await context.publish({
-                persist: {
-                    models: registry.map((model) => ({
-                        ...model,
-                        provider: "surplus",
-                        api: model.api ?? API,
-                        baseUrl: model.baseUrl ?? BASE_URL,
-                    })),
-                    checkedAt: Date.now(),
-                },
-            });
-            return registry;
-        },
+        refreshModels: catalogRefresh<ProviderModelConfig>({
+            fallback: () => registry,
+            fetch: async (apiKey, signal) => (registry = await fetchCatalog(apiKey, signal)),
+            persist: (models) =>
+                models.map((model) => ({
+                    ...model,
+                    provider: "surplus",
+                    api: model.api ?? API,
+                    baseUrl: model.baseUrl ?? BASE_URL,
+                })),
+        }),
     });
 }

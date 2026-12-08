@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, it } from "vitest";
-import { applyClone, createIsolation, isolationSummary, removeClone } from "../src/isolation.ts";
+import { applyClone, cloneStat, createIsolation, removeClone } from "../src/isolation.ts";
 import { cleanup, tempGitRepo } from "./helpers.ts";
 
 afterAll(cleanup);
@@ -28,11 +28,11 @@ describe("createIsolation", () => {
                 );
                 // The report stages through a scratch index, so it must not touch the clone's own index.
                 writeFileSync(join(iso.clone, "later.txt"), "x\n");
-                assert.match(await isolationSummary(iso), /later\.txt/);
+                assert.match((await cloneStat(iso))!, /later\.txt/);
                 assert.match(
                     execFileSync("git", ["status", "--porcelain"], { cwd: iso.clone, encoding: "utf8" }),
                     /^\?\? later\.txt$/m,
-                    "isolationSummary staged into the clone's index",
+                    "cloneStat staged into the clone's index",
                 );
             } finally {
                 await removeClone(iso);

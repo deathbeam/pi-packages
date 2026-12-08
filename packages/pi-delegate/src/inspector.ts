@@ -20,18 +20,17 @@ import {
     visibleWidth,
     wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import { hardBreaks, textParts } from "@deathbeam/pi-shared";
 import { type ChildMessage, sessionMessages } from "./child.ts";
 import {
     elapsedMs,
     formatDuration,
     formatTools,
-    hardBreaks,
     jobIdentity,
     resultPreview,
     STATUS_COLORS,
     statusText,
     tally,
-    textParts,
     toolCallDetail,
     toolLines,
     usageFromMessages,

@@ -1,14 +1,6 @@
-import { getMarkdownTheme, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
-import {
-    Container,
-    Markdown,
-    Spacer,
-    Text,
-    TruncatedText,
-    truncateToWidth,
-    type Component,
-    wrapTextWithAnsi,
-} from "@earendil-works/pi-tui";
+import type { KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
+import { Text, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
+import { argText, cappedRows, markdownRows, resultText } from "@deathbeam/pi-shared";
 import { planCount, planStatus, type Plan, type PlanList, type PlanStatus, type PlanTask } from "./store.ts";
 
 /** What a plan tool result carries for its renderer. */
@@ -31,9 +23,6 @@ type ToolResult = { content: { type: string; text?: string }[]; details?: unknow
 /** What pi hands a renderer beside the result: whether the call failed, and the expand keybinding. */
 type ViewContext = { isError: boolean; keyHint: KeybindingHints["keyHint"] };
 
-/** What pi hands a call renderer: whether the row is expanded, and the expand keybinding. */
-type CallContext = { expanded: boolean; keyHint: KeybindingHints["keyHint"] };
-
 /** One glyph and color per status; pi-delegate's STATUS_ICONS mirrors these (packages/pi-delegate/src/format.ts), so edit both together. */
 const STATUS = {
     pending: { glyph: "○", color: "muted" },
@@ -50,12 +39,6 @@ const COLLAPSED_LINES = 10;
 export function statusText(theme: Theme, status: PlanStatus): string {
     const style = STATUS[status];
     return style ? theme.fg(style.color, style.glyph) : theme.fg("muted", String(status));
-}
-
-/** A model's arg as text: trimmed, and "" for the literal "null" a strict model sends for an omitted optional. */
-export function argText(value: unknown): string {
-    const text = typeof value === "string" ? value.trim() : "";
-    return text === "null" ? "" : text;
 }
 
 /** A status word in its status color; anything that is not a status shows nothing. */
@@ -101,98 +84,9 @@ export function hanging(text: string, width: number, indent: number): string[] {
     );
 }
 
-/** pi's built-in expand hint; callers place it on its own row, so it carries no leading newline. */
-function moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints["keyHint"]): string {
-    return `${theme.fg("muted", `... (${hidden} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
-}
-
-/** Markdown reads a lone newline as a space; a planner's one-newline paragraph break is meant as a break. */
-export function hardBreaks(text: string): string {
-    const lines = text.split("\n");
-    let fenced = false;
-    return lines
-        .map((line, index) => {
-            const fence = /^\s*(```|~~~)/.test(line);
-            const block = fenced || fence || /^\s*([-*+]|\d+\.)\s/.test(line) || /^\s*#/.test(line);
-            if (fence) fenced = !fenced;
-            return block || !lines[index + 1] ? line : `${line}  `;
-        })
-        .join("\n");
-}
-
-function capLines<T>(lines: readonly T[], max: number): { shown: T[]; hidden: number } {
-    return { shown: lines.slice(0, max), hidden: Math.max(0, lines.length - max) };
-}
-
-/** Rows that depend on nothing but the width: pi renders every component every frame, so compute them once. */
-function widthMemo(rows: (width: number) => string[]): Component {
-    let memo: { width: number; lines: string[] } | undefined;
-    return {
-        render: (width) => {
-            if (memo?.width !== width) memo = { width, lines: rows(width) };
-            return memo.lines;
-        },
-        invalidate() {
-            memo = undefined;
-        },
-    };
-}
-
-/** A result view capped to ten rows until the user expands it, then in full. */
-function resultView(
-    rows: (width: number) => string[],
-    theme: Theme,
-    expanded: boolean,
-    keyHint: KeybindingHints["keyHint"],
-): Component {
-    return widthMemo((width) => {
-        // Wrapping turns one long line into many rows, so the cap counts rendered rows.
-        const { shown, hidden } = capLines(rows(width), expanded ? Infinity : COLLAPSED_LINES + 1);
-        return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, keyHint), width)] : shown;
-    });
-}
-
-/** Markdown as trimmed rows: rendering pads every row to the width and colors it, so the padding goes. */
-export function markdownRows(text: string, width: number): string[] {
-    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
-        .render(Math.max(1, width))
-        .map((line) => line.trimEnd());
-}
-
 /** The present parts, a blank row between them: a call body never shows a gap for what the model omitted. */
 export function blocks(parts: string[]): string[] {
     return parts.filter((part) => part.trim()).flatMap((part, index) => (index ? ["", part] : [part]));
-}
-
-/** A tool call: the name and identity on one truncated row, a blank row, then the body capped like a result. */
-function callLayout(toolName: string, identity: string, body: string, theme: Theme, context: CallContext): Component {
-    const container = new Container();
-    container.addChild(
-        new TruncatedText(`${theme.fg("toolTitle", theme.bold(toolName))}${identity ? ` ${identity}` : ""}`),
-    );
-    if (!body.trim()) return container;
-    container.addChild(new Spacer(1));
-    container.addChild(
-        widthMemo((width) => {
-            // Wrapping turns one long line into many rows, so the cap counts rendered rows.
-            const { shown, hidden } = capLines(
-                markdownRows(body, width),
-                context.expanded ? Infinity : COLLAPSED_LINES,
-            );
-            return hidden ? [...shown, truncateToWidth(moreLines(theme, hidden, context.keyHint), width)] : shown;
-        }),
-    );
-    return container;
-}
-
-/** The renderCall every plan tool shares: identity beside the name, the model's own markdown under it. */
-export function callRenderer(
-    toolName: string,
-    identity: (args: any, theme: Theme) => string,
-    body: (args: any, theme: Theme) => string = () => "",
-) {
-    return (args: any, theme: Theme, context: CallContext) =>
-        callLayout(toolName, identity(args, theme), body(args, theme), theme, context);
 }
 
 /** pi styles errors itself, but a custom renderer replaces that default, so keep its look. */
@@ -200,10 +94,6 @@ function errorView(body: string, theme: Theme, isError: boolean): Component {
     const mark = statusText(theme, isError ? "blocked" : "completed");
     const text = theme.fg(isError ? "error" : "toolOutput", body || "(no output)");
     return new Text(`\n${mark} ${text}`, 0, 0);
-}
-
-function resultText(result: ToolResult): string {
-    return result.content.flatMap((part) => (part.type === "text" && part.text ? [part.text] : [])).join("\n");
 }
 
 /** A failed call carries no details to render; the views fall back to the model's text. */
@@ -238,10 +128,10 @@ export function changeView(
     const d = detailsOf(result, context);
     const plan = d?.plan;
     if (!plan) return errorView(resultText(result), theme, context.isError);
-    return resultView(
+    return cappedRows(
         (width) => updateLines(plan, d?.id, d?.note, theme, width),
+        options.expanded ? Infinity : COLLAPSED_LINES + 1,
         theme,
-        options.expanded,
         context.keyHint,
     );
 }
@@ -256,7 +146,12 @@ export function markdownView(
     const d = detailsOf(result, context);
     const text = d?.text;
     if (!text) return errorView(resultText(result), theme, context.isError);
-    return resultView((width) => ["", ...markdownRows(text, width)], theme, options.expanded, context.keyHint);
+    return cappedRows(
+        (width) => ["", ...markdownRows(text, width)],
+        options.expanded ? Infinity : COLLAPSED_LINES + 1,
+        theme,
+        context.keyHint,
+    );
 }
 
 /** plan_list: a blank row, then the named plan's task rows, or one plan line each, then any unreadable file. */
@@ -279,6 +174,11 @@ export function listView(
 ): Component {
     const d = detailsOf(result, context);
     if (d?.plan || d?.list?.plans.length || d?.list?.unreadable.length)
-        return resultView((width) => listLines(d, theme, width), theme, options.expanded, context.keyHint);
+        return cappedRows(
+            (width) => listLines(d, theme, width),
+            options.expanded ? Infinity : COLLAPSED_LINES + 1,
+            theme,
+            context.keyHint,
+        );
     return errorView(resultText(result), theme, context.isError);
 }

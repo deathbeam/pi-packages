@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-inferhub",
-  "version": "0.0.11",
+  "version": "0.0.12",
   "description": "InferHub provider with a live model catalog for Pi",
   "type": "module",
   "license": "MIT",
@@ -21,6 +21,9 @@
     "extensions": [
       "./index.ts"
     ]
+  },
+  "dependencies": {
+    "@deathbeam/pi-shared": "^0.0.1"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
