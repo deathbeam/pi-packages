@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-delegate",
-  "version": "0.0.78",
+  "version": "0.0.79",
   "description": "Background subagents for Pi with steering, isolation and a /delegate inspector",
   "type": "module",
   "license": "MIT",
@@ -31,7 +31,7 @@
     "image": "https://cdn.jsdelivr.net/npm/@deathbeam/pi-delegate/media/screenshot.png"
   },
   "dependencies": {
-    "@deathbeam/pi-shared": "^0.0.1"
+    "@deathbeam/pi-shared": "*"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

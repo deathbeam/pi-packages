@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-hashline",
-  "version": "0.0.21",
+  "version": "0.0.22",
   "description": "Hashline read/edit/grep tool overrides for Pi",
   "type": "module",
   "license": "MIT",
@@ -29,7 +29,7 @@
     ]
   },
   "dependencies": {
-    "@deathbeam/pi-shared": "^0.0.1",
+    "@deathbeam/pi-shared": "*",
     "diff": "^8.0.2",
     "xxhashjs": "^0.2.2"
   },

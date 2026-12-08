@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-archive",
-  "version": "0.0.17",
+  "version": "0.0.18",
   "description": "Minimal extension for searching past Pi conversations.",
   "type": "module",
   "license": "MIT",
@@ -31,6 +31,6 @@
     "@earendil-works/pi-tui": "*"
   },
   "dependencies": {
-    "@deathbeam/pi-shared": "^0.0.1"
+    "@deathbeam/pi-shared": "*"
   }
 }

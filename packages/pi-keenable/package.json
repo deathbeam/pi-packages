@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-keenable",
-  "version": "0.0.14",
+  "version": "0.0.15",
   "description": "Minimal extension for web search and fetch using Keenable API",
   "type": "module",
   "license": "MIT",
@@ -31,6 +31,6 @@
     "@earendil-works/pi-tui": "*"
   },
   "dependencies": {
-    "@deathbeam/pi-shared": "^0.0.1"
+    "@deathbeam/pi-shared": "*"
   }
 }
