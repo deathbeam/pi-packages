@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { formatCost, formatTokens } from "@deathbeam/pi-shared";
-import { callLine, cacheTokens, deltaText, displayName, hitPct, padWidth, ratePct, topLine } from "./format.ts";
+import { callLine, deltaText, displayName, hitPct, padWidth, ratePct, tokenCell, topLine } from "./format.ts";
 import {
     buildRows,
     comparison,
@@ -287,11 +287,11 @@ function kpiSections(model: SummaryModel, theme: Theme): Section[] {
             title: "Tokens",
             maxColumns: 1,
             cells: () => [
-                { label: "In", value: cellValue(formatTokens(stats.input), false, theme) },
-                { label: "Out", value: cellValue(formatTokens(stats.output), false, theme) },
+                { label: "In", value: cellValue(tokenCell(stats.input), false, theme) },
+                { label: "Out", value: cellValue(tokenCell(stats.output), false, theme) },
                 // shortcut: no per-model price table, so cache savings show as the read/write split, not dollars.
-                { label: "Cache R", value: cellValue(cacheTokens(stats.cacheRead), false, theme) },
-                { label: "Cache W", value: cellValue(cacheTokens(stats.cacheWrite), false, theme) },
+                { label: "Cache R", value: cellValue(tokenCell(stats.cacheRead), false, theme) },
+                { label: "Cache W", value: cellValue(tokenCell(stats.cacheWrite), false, theme) },
                 { label: "Hit", value: cellValue(hitPct(stats, theme), false, theme) },
             ],
         },

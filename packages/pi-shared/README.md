@@ -17,7 +17,7 @@
 
 ### Tokens
 
-- `formatTokens(count: number): string` — a token count the way pi's footer writes it: `999`, `1.2k`, `200k`, `1.5M`, `12M`.
+- `formatTokens(count: number): string` — a token count the way pi's footer writes it: `999`, `1.2k`, `200k`, `1.5M`, `12M`, then billions with one decimal: `5.7B`.
 - `formatCost(cost: number): string` — a dollar amount for a table cell: `$0.00`, four decimals under a cent (`$0.0042`), two decimals under `$100`, whole dollars with group marks above.
 
 ### Views

@@ -17,6 +17,12 @@ describe("formatTokens", () => {
     it("keeps one decimal under 10M and rounds above it, as pi's footer does", () => {
         assert.equal(formatTokens(1_500_000), "1.5M");
         assert.equal(formatTokens(12_345_678), "12M");
-        assert.equal(formatTokens(1_000_000_000), "1000M");
+        assert.equal(formatTokens(999_999_999), "1000M");
+    });
+
+    it("writes billions with one decimal", () => {
+        assert.equal(formatTokens(1_000_000_000), "1.0B");
+        assert.equal(formatTokens(5_706_000_000), "5.7B");
+        assert.equal(formatTokens(19_638_000_000), "19.6B");
     });
 });

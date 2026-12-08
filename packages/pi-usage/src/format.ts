@@ -8,8 +8,8 @@ import type { GroupMode, GroupRow, Stats } from "./usage.ts";
 
 const BAR_CELLS = 8;
 
-/** A cache token count, or the dash hitPct shows when the provider has no prompt caching. */
-export function cacheTokens(count: number): string {
+/** A token count for a cell, or the dash hitPct shows when there is nothing to count: a failed request, a provider without caching. */
+export function tokenCell(count: number): string {
     return count ? formatTokens(count) : "-";
 }
 

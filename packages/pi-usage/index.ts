@@ -6,7 +6,7 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 import { formatCost, formatTokens } from "@deathbeam/pi-shared";
 import {
-    cacheTokens,
+    tokenCell,
     clip,
     deltaText,
     displayName,
@@ -72,10 +72,10 @@ const COLUMNS: Column[] = [
         cell: (s, _r, totalCost, _row, theme) => shareBar(s.cost, totalCost, theme),
     },
     { label: "Reqs", width: 6, cell: (_s, requests) => formatTokens(requests) },
-    { label: "In", width: 7, cell: (s) => formatTokens(s.input) },
-    { label: "Out", width: 7, cell: (s) => formatTokens(s.output) },
+    { label: "In", width: 7, cell: (s) => tokenCell(s.input) },
+    { label: "Out", width: 7, cell: (s) => tokenCell(s.output) },
     // Cost already prices read/write differently; one combined token column is enough.
-    { label: "Cache", width: 7, cell: (s) => cacheTokens(s.cacheRead + s.cacheWrite) },
+    { label: "Cache", width: 7, cell: (s) => tokenCell(s.cacheRead + s.cacheWrite) },
     { label: "Hit%", width: 5, cell: (s, _r, _t, _row, theme) => hitPct(s, theme) },
     // One decimal keeps the usual sub-1% failure rates readable instead of a wall of 0%.
     { label: "Abort%", width: 6, cell: (s, requests, _t, _row, theme) => ratePct(s.aborts, requests, theme, 5, 1) },
