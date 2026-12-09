@@ -677,9 +677,10 @@ describe("PlansScreen", () => {
         assert.ok(!lines.some((line) => /wire the tool.*t2$/.test(line.trimEnd())), "the id stays on the left");
         assert.ok(!lines.some((line) => line.includes("dropped the cache")), "a completed task is one line");
         // The bottom rule and footer close the screen, so the counter is the third-to-last row.
-        assert.ok(lines.at(-3)!.endsWith("1–11/26"), "the tasks scroll under the counter");
+        assert.ok(lines.at(-3)!.endsWith("1–11/12"), "the tasks scroll under the counter");
         for (const line of lines) assert.ok(visibleWidth(line) <= 100);
 
+        value.handleInput("app.tools.expand");
         value.handleInput("\x1b[C");
         value.handleInput("tui.altScreen.bottom");
         assert.ok(value.render(100).some((line) => line.trimEnd().includes("Detail ─")));
@@ -696,9 +697,30 @@ describe("PlansScreen", () => {
         assert.ok(expanded[label + 1]!.includes("dropped the cache"));
     });
 
+    it("stays a plain outline until the details are expanded", () => {
+        const { value } = screen("foo", 50);
+        foo.notes = ["Ruling: widget stays in src"];
+        try {
+            const collapsed = value.render(100).map(plain);
+            assert.ok(!collapsed.some((line) => line.includes("npm run check")), "no task goal");
+            assert.ok(!collapsed.some((line) => line.includes("Detail ─")), "no task detail");
+            assert.ok(!collapsed.some((line) => line.includes("Ruling: widget stays in src")), "no plan notes");
+
+            value.handleInput("app.tools.expand");
+            const expanded = value.render(100).map(plain);
+            assert.ok(expanded.some((line) => line.includes("npm run check")));
+            assert.ok(expanded.some((line) => line.includes("Detail ─")));
+            assert.ok(expanded.some((line) => line.includes("Ruling: widget stays in src")));
+        } finally {
+            foo.notes = [];
+        }
+    });
+
     it("puts each field label on a line of its own, with its value below it", () => {
-        const lines = screen("foo", 40).value.render(100).map(plain);
-        const start = lines.findIndex((line) => /│ +Goal$/.test(line.trimEnd()));
+        const { value } = screen("foo", 50);
+        value.handleInput("app.tools.expand");
+        const lines = value.render(100).map(plain);
+        const start = lines.findLastIndex((line) => /│ +Goal$/.test(line.trimEnd()));
         assert.ok(start >= 0);
         assert.match(lines[start + 1]!.trimEnd(), /│ +npm run check$/);
         assert.match(lines[start + 2]!.trimEnd(), /│$/);
@@ -743,6 +765,7 @@ describe("PlansScreen", () => {
             bold: (text: string) => text,
         };
         const { value } = screen("foo", 40, [], marked);
+        value.handleInput("app.tools.expand");
         const lines = value.render(100);
 
         assert.ok(lines.some((line) => line.includes("<accent>Goal")));
@@ -771,6 +794,7 @@ describe("PlansScreen", () => {
 
     it("draws each task as a status-tinted block, header then fields in order", () => {
         const { value } = screen("foo", 40);
+        value.handleInput("app.tools.expand");
         const rows = value
             .render(100)
             .map(plain)
@@ -805,9 +829,10 @@ describe("PlansScreen", () => {
     });
 
     it("renders plan notes as a list under their own section", () => {
-        const { value } = screen("foo", 40);
+        const { value } = screen("foo", 50);
         foo.notes = ["Ruling: widget stays in src", "second ruling"];
         try {
+            value.handleInput("app.tools.expand");
             const lines = value
                 .render(100)
                 .map(plain)
@@ -822,10 +847,11 @@ describe("PlansScreen", () => {
     });
 
     it("renders markdown in the plan detail, code spans and single newlines included", () => {
-        const { value } = screen("foo", 40);
+        const { value } = screen("foo", 50);
         const detail = foo.detail;
         foo.detail = "Uses `Foo.bar` in the seam\nthen a second line";
         try {
+            value.handleInput("app.tools.expand");
             const lines = value.render(100).map((line) => line.replace(/\u001b\[[0-9;]*m/g, ""));
             const start = lines.findIndex((line) => line.includes("Uses Foo.bar in the seam"));
             assert.ok(start >= 0, "the code span renders without backticks");
@@ -874,7 +900,7 @@ describe("PlansScreen", () => {
         value.handleInput("\x1b[C");
         assert.match(value.render(100)[0]!, /^Plans  \[Tasks\]/);
         value.handleInput("tui.select.down");
-        assert.ok(value.render(100).at(-3)!.endsWith("2–11/26"), "↓ scrolled the tasks instead of moving to bar");
+        assert.ok(value.render(100).at(-3)!.endsWith("2–11/12"), "↓ scrolled the tasks instead of moving to bar");
 
         value.handleInput("\x1b[D");
         value.handleInput("tui.select.down");
@@ -889,7 +915,7 @@ describe("PlansScreen", () => {
         value.render(100);
 
         value.handleMouse({ type: "wheel", x: 80, y: 5, wheelDelta: 3 } as any);
-        assert.ok(value.render(100).at(-3)!.endsWith("4–13/26"), "three lines down stops at the plan's end");
+        assert.ok(value.render(100).at(-3)!.endsWith("3–12/12"), "three lines down stops at the plan's end");
         value.handleMouse({ type: "wheel", x: 1, y: 4, wheelDelta: 1 } as any);
         assert.ok(value.render(100).some((line) => line.includes("other goal")));
     });

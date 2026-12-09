@@ -14,7 +14,6 @@ import {
 import { hardBreaks } from "@deathbeam/pi-shared";
 import { planSummary, statusText, taskLines } from "./format.ts";
 import {
-    isClosed,
     nextTask,
     noteItem,
     planCount,
@@ -105,13 +104,13 @@ function taskBlock(
     const inner = Math.max(1, width - 2);
     const groups = [
         taskLines(theme, plan, task, inner, current),
-        ...(!expanded && isClosed(task)
-            ? []
-            : [
+        ...(expanded
+            ? [
                   field(theme, "Goal", task.goal, inner),
                   ...(task.detail ? [field(theme, "Detail", task.detail, inner)] : []),
                   ...(task.notes.length ? [field(theme, "Notes", task.notes.join("\n\n"), inner)] : []),
-              ]),
+              ]
+            : []),
     ];
     // Same padding as pi's tool-call boxes: one column each side, one row above and below.
     const box = new Box(1, 1, blockBg(theme, task.status));
@@ -121,22 +120,19 @@ function taskBlock(
     return ["", ...box.render(width)];
 }
 
-/** Goal, tasks, detail and notes as sections; the headings show where the reader is in a long plan. */
+/** Collapsed, the outline: the plan's goal and one block per task; the expansion adds every task's fields and the plan's prose. */
 function taskRows(plan: Plan, theme: Theme, width: number, expanded: boolean): string[] {
     const current = plan.tasks.find((task) => task.status === "in_progress") ?? nextTask(plan);
     const blocks = plan.tasks.flatMap((task) => taskBlock(plan, task, theme, width, task === current, expanded));
+    const notes = plan.notes.flatMap(noteItem).join("\n");
     return [
         section(theme, "Goal", width),
         ...markdown(theme, plan.goal, width),
         "",
         section(theme, "Tasks", width),
         ...blocks,
-        "",
-        section(theme, "Detail", width),
-        ...markdown(theme, plan.detail, width),
-        ...(plan.notes.length
-            ? ["", section(theme, "Notes", width), ...markdown(theme, plan.notes.flatMap(noteItem).join("\n"), width)]
-            : []),
+        ...(expanded ? ["", section(theme, "Detail", width), ...markdown(theme, plan.detail, width)] : []),
+        ...(expanded && notes ? ["", section(theme, "Notes", width), ...markdown(theme, notes, width)] : []),
     ].map((line) => truncateToWidth(line, width, "…", true));
 }
 
