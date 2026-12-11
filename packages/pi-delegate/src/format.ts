@@ -208,6 +208,15 @@ export function toolCallDetail(toolName: string, args: unknown): string {
             return `${value("pattern")} in ${path}`;
         case "ls":
             return path;
+        case "plan":
+        case "plan_task":
+        case "plan_update":
+        case "plan_get":
+        case "plan_list":
+            // The ids identify the row; the literal "null" strict models send stands for no task.
+            return [value("plan"), value("task")]
+                .filter((part) => part && part !== "null")
+                .join(" ");
         default:
             return "";
     }

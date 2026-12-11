@@ -221,6 +221,13 @@ describe("toolCallDetail", () => {
         assert.equal(toolCallDetail("ls", {}), ".");
         assert.equal(toolCallDetail("bash", undefined), "");
     });
+
+    it("names the plan and task of every plan tool", () => {
+        for (const name of ["plan", "plan_task", "plan_update", "plan_get", "plan_list"])
+            assert.equal(toolCallDetail(name, { plan: "foo", task: "t2" }), "foo t2", name);
+        assert.equal(toolCallDetail("plan_get", { plan: "foo", task: "null" }), "foo");
+        assert.equal(toolCallDetail("plan_list", {}), "");
+    });
 });
 
 describe("resultPreview", () => {
