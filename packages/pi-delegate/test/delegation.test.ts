@@ -56,6 +56,7 @@ function tuiSession(skills: any[] = [], activeTools?: string[]) {
         steer: app.tool("delegate_steer"),
         list: app.tool("delegate_list"),
         cancel: app.tool("delegate_cancel"),
+        handlers,
         tuiCtx: { ...baseCtx, mode: "tui", hasUI: true, ui: screen.ui },
     };
 }
@@ -398,6 +399,19 @@ describe("launch", () => {
         } finally {
             repo.remove();
         }
+    });
+
+    // A switch would abort live children at shutdown, so it cancels while any run; with none it passes through.
+    it("blocks a session switch while delegates are running", async () => {
+        const app = tuiSession();
+        const event = { type: "session_before_switch", reason: "new" };
+
+        assert.equal(app.handlers.session_before_switch(event, app.tuiCtx), undefined);
+        const job = await startJob(app, "switch gate");
+        assert.deepEqual(app.handlers.session_before_switch(event, app.tuiCtx), { cancel: true });
+        assert.ok(app.state.notifications.some((line) => /1 delegate\(s\) still running/.test(line)));
+        await cancelJob(app, job);
+        assert.equal(app.handlers.session_before_switch(event, app.tuiCtx), undefined);
     });
 });
 

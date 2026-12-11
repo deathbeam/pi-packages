@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -302,5 +303,171 @@ describe("delegate inspector", () => {
         assert.doesNotMatch(finished, /Waiting for activity/);
         closed();
         await handler;
+    });
+
+    it("opens on the job named, errors on an unknown id, and completes ids", async () => {
+        const store = createJobStore(() => {});
+        for (const [id, description, text] of [
+            ["insp1", "first job", "first transcript"],
+            ["insp2", "second job", "second transcript"],
+        ] as const) {
+            const job: any = { ...jobEntry(id, "running", { description }), controller: new AbortController() };
+            job.messages.push({ role: "user", content: text, timestamp: 1 });
+            store.launch(job);
+        }
+        const commands: Record<string, any> = {};
+        registerInspector(
+            { registerCommand: (name: string, options: any) => (commands[name] = options) } as any,
+            store,
+            sessionDir,
+        );
+        const keys: any = { matches: () => false, getKeys: () => [] };
+        const notices: string[] = [];
+        let view: any;
+        let customs = 0;
+        let close!: () => void;
+        const open = new Promise<void>((resolve) => (close = resolve));
+        const ctx: any = {
+            mode: "tui",
+            ui: {
+                notify: (message: string) => notices.push(message),
+                custom: (factory: any) => {
+                    customs++;
+                    view = factory({ terminal: { rows: 20 }, requestRender() {} }, theme, keys, () => {});
+                    return open;
+                },
+            },
+        };
+
+        const items = await commands.delegate.getArgumentCompletions("");
+        assert.deepEqual(
+            items.map((item: any) => item.value),
+            ["insp1", "insp2"],
+        );
+        assert.equal(items[1].label, "explorer · second job");
+        assert.deepEqual(
+            (await commands.delegate.getArgumentCompletions("insp2")).map((item: any) => item.value),
+            ["insp2"],
+        );
+
+        await commands.delegate.handler("nope", ctx);
+        assert.equal(customs, 0);
+        assert.deepEqual(notices, ['Unknown delegate job "nope".']);
+
+        const handler = commands.delegate.handler("insp2", ctx);
+        const rendered = view.render(100).join("\n");
+        assert.match(rendered, /second transcript/, "opened on the named job");
+        assert.doesNotMatch(rendered, /first transcript/, "the first job stays unselected");
+        close();
+        await handler;
+    });
+
+    // One job in the named state, Enter wired to \r, the dialog's answers scripted by `answer`.
+    function enterHarness(status: string, answer: boolean) {
+        const store = createJobStore(() => {});
+        store.launch({ ...jobEntry("insp1", status), controller: new AbortController() } as any);
+        const commands: Record<string, any> = {};
+        const acted = { cancel: [] as string[], revive: [] as string[] };
+        registerInspector(
+            { registerCommand: (name: string, options: any) => (commands[name] = options) } as any,
+            store,
+            sessionDir,
+            {
+                onCancel: (job: any) => acted.cancel.push(job.id),
+                onRevive: (job: any) => acted.revive.push(job.id),
+            },
+        );
+        const keys: any = {
+            matches: (data: string, action: string) =>
+                (action === "tui.select.confirm" && data === "\r") ||
+                (action === "tui.select.cancel" && data === "\x1b"),
+            getKeys: (action: string) => (action === "tui.select.confirm" ? ["enter"] : []),
+        };
+        const asked: [string, string][] = [];
+        let view: any;
+        let closes = 0;
+        let close!: () => void;
+        const open = new Promise<void>((resolve) => (close = resolve));
+        const ctx: any = {
+            mode: "tui",
+            ui: {
+                confirm: async (title: string, message: string) => (asked.push([title, message]), answer),
+                custom: (factory: any) => {
+                    view = factory({ terminal: { rows: 20 }, requestRender() {} }, theme, keys, () => {
+                        closes++;
+                        close();
+                    });
+                    return open;
+                },
+            },
+        };
+        const handler = commands.delegate!.handler("", ctx);
+        return {
+            acted,
+            asked,
+            closes: () => closes,
+            footer: () => stripVTControlCharacters(view.render(100).at(-1) ?? ""),
+            // The confirm continuation runs after the overlay closes, so settle a macrotask past it.
+            enter: async () => {
+                view.handleInput("\r");
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            },
+            shut: async () => {
+                view.handleInput("\x1b");
+                await handler;
+            },
+        };
+    }
+
+    it("cancels a running job from Enter, after one confirmation", async () => {
+        const app = enterHarness("running", true);
+        assert.match(app.footer(), /enter cancel/);
+
+        await app.enter();
+
+        assert.equal(app.closes(), 1);
+        assert.deepEqual(app.asked, [
+            ["Cancel delegate insp1 (explorer)?", "Aborts its session; its transcript and any report so far are kept."],
+        ]);
+        assert.deepEqual(app.acted.cancel, ["insp1"]);
+        assert.deepEqual(app.acted.revive, []);
+        await app.shut();
+    });
+
+    it("does nothing for a running job when the confirmation is declined", async () => {
+        const app = enterHarness("running", false);
+
+        await app.enter();
+
+        assert.equal(app.asked.length, 1);
+        assert.deepEqual(app.acted.cancel, []);
+        await app.shut();
+    });
+
+    it("revives an interrupted job from Enter, after one confirmation", async () => {
+        const app = enterHarness("interrupted", true);
+        assert.match(app.footer(), /enter revive/);
+
+        await app.enter();
+
+        assert.equal(app.closes(), 1);
+        assert.deepEqual(app.asked, [
+            ["Revive delegate insp1 (explorer)?", "Continues its session with the same brief, model and tools."],
+        ]);
+        assert.deepEqual(app.acted.revive, ["insp1"]);
+        assert.deepEqual(app.acted.cancel, []);
+        await app.shut();
+    });
+
+    it("ignores Enter on a finished job: no dialog, no action, no hint", async () => {
+        const app = enterHarness("done", true);
+        assert.doesNotMatch(app.footer(), /enter (cancel|revive)/);
+
+        await app.enter();
+
+        assert.equal(app.closes(), 0);
+        assert.deepEqual(app.asked, []);
+        assert.deepEqual(app.acted, { cancel: [], revive: [] });
+        await app.shut();
     });
 });

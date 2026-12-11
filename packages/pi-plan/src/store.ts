@@ -71,6 +71,10 @@ function plansRoot(root: string): string {
 
 function planPath(root: string, id: string): string {
     if (!ID.test(id)) throw new Error(`Plan id "${id}" must be kebab-case, for example my-plan.`);
+    if (id === "run")
+        throw new Error(
+            `Plan id "run" is reserved: /plan run <id> starts a fresh session that executes a plan. Choose another id.`,
+        );
     return join(plansDir(root), `${id}.json`);
 }
 

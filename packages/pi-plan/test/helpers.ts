@@ -46,7 +46,11 @@ export function setup(cwd: string) {
     const ctx: any = {
         cwd,
         mode: "tui",
-        ui: { notify: (message: string) => notes.push(message) },
+        hasUI: true,
+        isIdle: () => true,
+        sessionManager: { getSessionFile: () => "/tmp/parent.jsonl" },
+        newSession: async () => ({ cancelled: false }),
+        ui: { notify: (message: string) => notes.push(message), confirm: async () => true },
     };
     return { tools, commands, ctx, notes };
 }

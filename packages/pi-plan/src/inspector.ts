@@ -33,6 +33,8 @@ type PlansScreenOptions = {
     /** Terminal rows, read per frame. */
     height: () => number;
     onClose: () => void;
+    /** Enter on a plan closes the inspector and runs it in a fresh session; absent, Enter does nothing. */
+    onRun?: (plan: Plan) => void;
     requestRender: () => void;
 };
 
@@ -221,6 +223,7 @@ export class PlansScreen implements Component {
                     rawKeyHint("←/→", "pane"),
                     hint(keys, ["tui.select.cancel"], "close"),
                     hint(keys, ["app.tools.expand"], this.expanded ? "collapse" : "expand"),
+                    hint(keys, ["tui.select.confirm"], "run"),
                     paneHints,
                 ].join(" · "),
             ),
@@ -235,10 +238,18 @@ export class PlansScreen implements Component {
     }
 
     handleInput(data: string): void {
-        const { keys, onClose } = this.options;
+        const { keys, onClose, onRun } = this.options;
         const detail = this.focus === "detail";
         if (keys.matches(data, "tui.select.cancel")) onClose();
-        else if (matchesKey(data, "left")) this.focus = "list";
+        else if (keys.matches(data, "tui.select.confirm")) {
+            const plan = this.options.plans[this.index];
+            // The dialog cannot show over the fullscreen overlay, so close first; onRun asks it in runPlan.
+            if (plan && onRun) {
+                onClose();
+                onRun(plan);
+                return;
+            }
+        } else if (matchesKey(data, "left")) this.focus = "list";
         else if (matchesKey(data, "right")) this.focus = "detail";
         else if (keys.matches(data, "app.tools.expand")) {
             this.expanded = !this.expanded;
@@ -316,7 +327,12 @@ export class PlansScreen implements Component {
     }
 }
 
-export function openPlans(ctx: ExtensionContext, list: PlanList, selected: string | undefined): Promise<void> {
+export function openPlans(
+    ctx: ExtensionContext,
+    list: PlanList,
+    selected: string | undefined,
+    onRun?: (plan: Plan) => void,
+): Promise<void> {
     const screen = { overlay: true, overlayOptions: { width: "100%", maxHeight: "100%", row: 0, col: 0 } } as const;
     return ctx.ui.custom<void>(
         (tui, theme, keys, done) =>
@@ -328,6 +344,7 @@ export function openPlans(ctx: ExtensionContext, list: PlanList, selected: strin
                 keys,
                 height: () => tui.terminal.rows,
                 onClose: () => done(undefined),
+                onRun,
                 requestRender: () => tui.requestRender(),
             }),
         screen,

@@ -1,6 +1,7 @@
 import {
     AssistantMessageComponent,
     type ExtensionAPI,
+    type ExtensionCommandContext,
     getMarkdownTheme,
     rawKeyHint,
     type Theme,
@@ -9,6 +10,7 @@ import {
 import {
     Box,
     compositeTuiLine,
+    type AutocompleteItem,
     type Component,
     type Keybinding,
     matchesKey,
@@ -202,11 +204,29 @@ export class Transcript {
 }
 
 /** The /delegate command: a full-screen inspector over the job store. */
-export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir: string) {
+export function registerInspector(
+    pi: ExtensionAPI,
+    store: JobStore,
+    sessionDir: string,
+    actions: {
+        onCancel?: (job: InspectJob, ctx: ExtensionCommandContext) => void;
+        onRevive?: (job: InspectJob, ctx: ExtensionCommandContext) => void;
+    } = {},
+) {
     pi.registerCommand("delegate", {
-        description: "Inspect live and recent delegate activity",
-        handler: async (_args, ctx) => {
+        description: "Inspect live and recent delegate activity; /delegate <id> opens it on that job",
+        getArgumentCompletions: (prefix): AutocompleteItem[] =>
+            store
+                .all()
+                .filter((job) => job.id.startsWith(prefix.trimStart()))
+                .map((job) => ({ value: job.id, label: `${job.agent} · ${job.description}` })),
+        handler: async (args, ctx) => {
             if (ctx.mode !== "tui") return;
+            const id = args.trim();
+            if (id && !store.find(id)) {
+                ctx.ui.notify(`Unknown delegate job "${id}".`, "error");
+                return;
+            }
             if (!store.all().length) {
                 ctx.ui.notify("No delegates in this session yet.", "info");
                 return;
@@ -218,7 +238,7 @@ export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir:
             let stopRedraw: (() => void) | undefined;
             try {
                 await ctx.ui.custom((tui, theme, keys, done) => {
-                    let selectedId = store.all()[0]!.id;
+                    let selectedId = id || store.all()[0]!.id;
                     let focus: "list" | "history" = "list";
                     let top: number | undefined;
                     let lastWindow = { height: 0, total: 0 };
@@ -253,6 +273,22 @@ export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir:
                     function hint(id: Keybinding | Keybinding[], description: string) {
                         const ids = Array.isArray(id) ? id : [id];
                         return rawKeyHint(ids.flatMap((one) => keys.getKeys(one)).join("/"), description);
+                    }
+                    // Enter's action, asked here because the dialog needs the command ctx; the work itself stays in index.ts.
+                    async function confirmAction(
+                        job: InspectJob,
+                        action: (job: InspectJob, ctx: ExtensionCommandContext) => void,
+                    ) {
+                        const running = job.status === "running";
+                        const ok = await ctx.ui.confirm(
+                            running
+                                ? `Cancel delegate ${job.id} (${job.agent})?`
+                                : `Revive delegate ${job.id} (${job.agent})?`,
+                            running
+                                ? "Aborts its session; its transcript and any report so far are kept."
+                                : "Continues its session with the same brief, model and tools.",
+                        );
+                        if (ok) action(job, ctx);
                     }
                     /** pi's Jump-to-latest pill, drawn over the last transcript row of a fullscreen chat. */
                     function jumpPill() {
@@ -419,7 +455,7 @@ export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir:
                             // Always-on keys first, so the pane's own hints can spill off a narrow line.
                             const paneHints =
                                 focus === "list"
-                                    ? `${hint(["tui.select.up", "tui.select.down"], "select")} · ${hint("tui.select.confirm", "activity")}`
+                                    ? hint(["tui.select.up", "tui.select.down"], "select")
                                     : `${hint(["tui.altScreen.pageUp", "tui.altScreen.pageDown"], "page")} · ${hint("tui.altScreen.top", "top")} · ${hint("tui.altScreen.bottom", "bottom")}`;
                             const footer = truncateToWidth(
                                 theme.fg(
@@ -428,6 +464,11 @@ export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir:
                                         rawKeyHint("←/→", "pane"),
                                         hint("app.tools.expand", "expand"),
                                         hint("tui.select.cancel", "close"),
+                                        ...(selected?.status === "running"
+                                            ? [hint("tui.select.confirm", "cancel")]
+                                            : selected?.status === "interrupted"
+                                              ? [hint("tui.select.confirm", "revive")]
+                                              : []),
                                         paneHints,
                                     ].join(" · "),
                                 ),
@@ -466,12 +507,22 @@ export function registerInspector(pi: ExtensionAPI, store: JobStore, sessionDir:
                                 expanded = !expanded;
                                 for (const value of transcripts.values()) value.invalidate();
                             } else if (matchesKey(data, "left")) focus = "list";
-                            else if (
-                                matchesKey(data, "right") ||
-                                (focus === "list" && keys.matches(data, "tui.select.confirm"))
-                            )
-                                focus = "history";
-                            else if (focus === "history" && keys.matches(data, "tui.altScreen.pageUp"))
+                            else if (matchesKey(data, "right")) focus = "history";
+                            else if (keys.matches(data, "tui.select.confirm")) {
+                                const job = store.find(selectedId);
+                                const action =
+                                    job?.status === "running"
+                                        ? actions.onCancel
+                                        : job?.status === "interrupted"
+                                          ? actions.onRevive
+                                          : undefined;
+                                // Close first, then ask: the dialog cannot show over the fullscreen overlay.
+                                if (job && action) {
+                                    done(undefined);
+                                    void confirmAction(job, action);
+                                    return;
+                                }
+                            } else if (focus === "history" && keys.matches(data, "tui.altScreen.pageUp"))
                                 scroll(-pageSize());
                             else if (focus === "history" && keys.matches(data, "tui.altScreen.pageDown"))
                                 scroll(pageSize());

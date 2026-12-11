@@ -8,7 +8,7 @@ Structured plans for multi-step work. A plan has a title, goal and detail, and h
 - `plan_get` reads a plan, or one task with only the plan title above it.
 - `plan_list` lists every plan in the project.
 
-The `/plan` command opens a full-screen inspector over every plan. The bundled `prepare-plan` skill writes a plan. The `import-plan` skill migrates existing plan documents from `.plans/*.md`, Cursor, Kiro and Taskmaster.
+The `/plan` command opens a full-screen inspector over every plan; `/plan <id>` opens it on that plan, and `/plan run <id>` starts a fresh session that executes it. The bundled `prepare-plan` skill writes a plan. The `import-plan` skill migrates existing plan documents from `.plans/*.md`, Cursor, Kiro and Taskmaster.
 
 ![/plan inspector](media/screenshot.png)
 

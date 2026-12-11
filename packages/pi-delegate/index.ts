@@ -302,6 +302,51 @@ export default function (pi: ExtensionAPI) {
         );
     }
 
+    /** The delegate_cancel path, shared with the inspector: finish the row, abort the child, refresh the widget. */
+    function cancelRunningJob(ctx: ExtensionContext, id: string) {
+        const job = store.liveJob(id);
+        if (!job) throw new Error(`No running delegate job "${id}".`);
+        store.finish(job, "cancelled");
+        job.controller.abort();
+        syncTicker(ctx);
+        refreshWidget(ctx);
+        return job;
+    }
+
+    /** Continues a finished or interrupted job in its pinned session with message as its next instruction; delegate_steer's revive path, shared with the inspector. */
+    async function reviveJob(ctx: ExtensionContext, id: string, message: string, model?: string, signal?: AbortSignal) {
+        await waitForExit(id);
+        const prior = store.findOrThrow(id);
+        // A parallel apply/discard can close the clone while we wait; re-check before spawning in the main tree.
+        if (prior.cloneClosed && prior.cloneClosed !== "empty")
+            throw new Error(
+                `The isolated clone of delegate job "${id}" was already applied or discarded; delegate_steer cannot continue it. Start a fresh delegate with a condensed brief instead.`,
+            );
+        const agent = agentByName(ctx.cwd, prior.agent, ctx.isProjectTrusted(), pi.getSettings());
+        // A revive of a dropped job rebuilds its clone before the spawn check, so a second one must not rebuild it under the first.
+        if (reviving.has(id))
+            throw new Error(`Delegate job "${id}" is already running; wait for it or cancel it first.`);
+        reviving.add(id);
+        try {
+            return await runDelegate(
+                ctx,
+                agent,
+                prior,
+                {
+                    description: prior.description,
+                    model: model ?? prior.model,
+                    // A clone dropped for having no changes comes back fresh from the current main tree, so the job keeps its isolation.
+                    isolated: Boolean(prior.isolation) || prior.cloneClosed === "empty",
+                },
+                prior.task,
+                signal,
+                message,
+            );
+        } finally {
+            reviving.delete(id);
+        }
+    }
+
     /** Runs one delegate child: foreground runs return their output, background ones report on completion. */
     async function runDelegate(
         ctx: ExtensionContext,
@@ -487,6 +532,17 @@ export default function (pi: ExtensionAPI) {
         if (level) job.model = `${model}:${level}`;
     }
 
+    // A switch aborts live children at shutdown; quitting keeps the interrupt/revive path, so only switches gate.
+    pi.on("session_before_switch", (_event, ctx) => {
+        const running = store.live();
+        if (!running.length) return;
+        ctx.ui.notify(
+            `${running.length} delegate(s) still running: wait for them or delegate_cancel them first`,
+            "error",
+        );
+        return { cancel: true };
+    });
+
     pi.on("session_shutdown", () => {
         if (ticker) clearInterval(ticker);
         for (const job of store.live()) job.controller.abort();
@@ -575,7 +631,21 @@ export default function (pi: ExtensionAPI) {
         return box;
     });
 
-    registerInspector(pi, store, DELEGATE_SESSION_DIR);
+    // Detached from any tool call, so a failed cancel/revive has no result to ride: notify instead of throwing.
+    registerInspector(pi, store, DELEGATE_SESSION_DIR, {
+        onCancel: (job, ctx) => {
+            try {
+                cancelRunningJob(ctx, job.id);
+            } catch (error) {
+                ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+            }
+        },
+        onRevive: (job, ctx) => {
+            void reviveJob(ctx, job.id, "Continue the task above and finish it.").catch((error: unknown) =>
+                ctx.ui.notify(error instanceof Error ? error.message : String(error), "error"),
+            );
+        },
+    });
 
     pi.registerTool({
         name: "delegate",
@@ -743,36 +813,7 @@ export default function (pi: ExtensionAPI) {
                     details,
                 };
             }
-            await waitForExit(id);
-            const prior = store.findOrThrow(id);
-            // A parallel apply/discard can close the clone while we wait; re-check before spawning in the main tree.
-            if (prior.cloneClosed && prior.cloneClosed !== "empty")
-                throw new Error(
-                    `The isolated clone of delegate job "${id}" was already applied or discarded; delegate_steer cannot continue it. Start a fresh delegate with a condensed brief instead.`,
-                );
-            const agent = agentByName(ctx.cwd, prior.agent, ctx.isProjectTrusted(), pi.getSettings());
-            // A revive of a dropped job rebuilds its clone before the spawn check, so a second one must not rebuild it under the first.
-            if (reviving.has(id))
-                throw new Error(`Delegate job "${id}" is already running; wait for it or cancel it first.`);
-            reviving.add(id);
-            try {
-                return await runDelegate(
-                    ctx,
-                    agent,
-                    prior,
-                    {
-                        description: prior.description,
-                        model: model ?? prior.model,
-                        // A clone dropped for having no changes comes back fresh from the current main tree, so the job keeps its isolation.
-                        isolated: Boolean(prior.isolation) || prior.cloneClosed === "empty",
-                    },
-                    prior.task,
-                    signal,
-                    rawParams.message,
-                );
-            } finally {
-                reviving.delete(id);
-            }
+            return await reviveJob(ctx, id, rawParams.message, model, signal);
         },
 
         renderCall: idCall("delegate_steer", (args) => argText(args?.message)),
@@ -802,13 +843,7 @@ export default function (pi: ExtensionAPI) {
             id: Type.String({ description: "Job id from delegate or delegate_list." }),
         }),
         async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-            const id = jobId(params.id);
-            const job = store.liveJob(id);
-            if (!job) throw new Error(`No running delegate job "${id}".`);
-            store.finish(job, "cancelled");
-            job.controller.abort();
-            syncTicker(ctx);
-            refreshWidget(ctx);
+            const job = cancelRunningJob(ctx, jobId(params.id));
             return {
                 content: [
                     { type: "text", text: `Cancellation requested for delegate "${job.agent}" (job ${job.id}).` },

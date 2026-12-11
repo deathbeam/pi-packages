@@ -10,14 +10,14 @@ Pick one model per role, then write the picks into settings. Leaderboards disagr
 
 ## Roles
 
-| Role            | Price tier | What the work needs                                                                  | Evidence that measures it                                            |
-| --------------- | ---------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| explorer        | cheapest   | cheap, fast, reliable tool calls at high volume                                      | price, tokens per second, LiveBench Coding and cost per success      |
-| worker          | cheap      | edits, test and debug loops in a repo                                                | aicodingdaily, SWE-Bench Pro, Terminal-Bench, LiveBench Coding       |
-| researcher      | cheap      | web search and fetch, cited claims                                                   | LiveBench Research and Browser Use, BrowseComp                       |
-| reviewer        | mid        | finds bugs a diff introduced                                                         | aicodingdaily bug-finding, LiveBench Reasoning                       |
-| orchestrator    | any        | long context, plans with checked facts, briefs that stand alone, integrating reports | arena Agent Arena Index and Instruction Following, LiveBench Agentic |
-| creative-writer | any        | prose that holds a voice across a long piece                                         | EQ-Bench Creative Writing, arena Creative Writing                    |
+| Role         | Price tier  | What the work needs                                                                                                                           | Evidence that measures it                                            |
+| ------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| explorer     | cheapest    | cheap, fast, reliable tool calls at high volume                                                                                               | price, tokens per second, LiveBench Coding and cost per success      |
+| worker       | cheap       | edits, test and debug loops in a repo                                                                                                         | aicodingdaily, SWE-Bench Pro, Terminal-Bench, LiveBench Coding       |
+| researcher   | mid         | judging sources, web search and fetch, cited claims                                                                                           | LiveBench Research and Browser Use, BrowseComp                       |
+| reviewer     | mid         | finds bugs a diff introduced                                                                                                                  | aicodingdaily bug-finding, LiveBench Reasoning                       |
+| orchestrator | any         | long context, plans with checked facts, briefs that stand alone, integrating reports                                                          | arena Agent Arena Index and Instruction Following, LiveBench Agentic |
+| custom agent | by its work | whatever its description names; cheap when the orchestrator can check the result against files or tests, mid or any when it rests on judgment | the board that measures that work, or unmeasured                     |
 
 No leaderboard runs a model as an orchestrator or a planner. Read the [orchestration papers](#orchestration-papers) for the closest proxy.
 

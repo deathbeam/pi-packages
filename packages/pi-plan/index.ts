@@ -1,5 +1,10 @@
 import { StringEnum } from "@earendil-works/pi-ai";
-import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import {
+    type ExtensionAPI,
+    type ExtensionCommandContext,
+    type ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
+import type { AutocompleteItem } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { argText, callRenderer, dropNullOptionals } from "@deathbeam/pi-shared";
 import {
@@ -48,6 +53,39 @@ function leadsBack(plan: Plan, id: string, target: string, seen = new Set<string
     return task?.dependsOn.some((next) => leadsBack(plan, next, target, seen)) ?? false;
 }
 
+/** Hands the plan to a fresh session holding only its overview; plain data only past newSession, as the old ctx is stale after the switch. */
+async function runPlan(ctx: ExtensionCommandContext, plan: Plan): Promise<void> {
+    if (
+        ctx.hasUI &&
+        !(await ctx.ui.confirm(
+            `Run plan ${plan.id}?`,
+            "Starts a fresh session that executes it. This session stays on disk.",
+        ))
+    )
+        return;
+    if (!ctx.isIdle()) {
+        ctx.ui.notify("Finish the running turn first, then run the plan.", "error");
+        return;
+    }
+    const overview = planOverview(plan);
+    const planId = plan.id;
+    await ctx.newSession({
+        parentSession: ctx.sessionManager.getSessionFile(),
+        setup: async (sm) => {
+            sm.appendMessage({
+                role: "user",
+                content: [{ type: "text", text: overview }],
+                timestamp: Date.now(),
+            });
+        },
+        withSession: async (next) => {
+            await next.sendUserMessage(
+                `Execute the plan above (plan ${planId}). Ask me about any decision it leaves open.`,
+            );
+        },
+    });
+}
+
 export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "plan",
@@ -55,9 +93,9 @@ export default function (pi: ExtensionAPI) {
         description:
             "Write a plan for multi-step work to .pi/plans/<id>.json with the goal and the detail a cold reader needs, then add tasks with plan_task.",
         promptSnippet:
-            "Create a plan for multi-step work. Write its goal and detail, then add every verifiable step as its own plan_task call, all in one message.",
+            "Create a plan for work with three or more tasks or that outlives one context. Write its goal and detail, then add every verifiable step as its own plan_task call, all in one message.",
         promptGuidelines: [
-            "When another agent works a plan task, give it the plan and task ids and have it read the task with `plan_get` (add the tool if it lacks it), then add the plan context the task needs (constraints, design decisions, out of scope).",
+            "When another agent works a plan task, give it the plan and task ids and have it read the task with `plan_get` (add the tool if it lacks it), then add only what the task lacks; never restate its goal or detail, and name large inputs by path, not inline.",
             "When another agent finishes a plan task, record its result with `plan_update` yourself; a second writer would overwrite plan state.",
             "`plan_update` a task to `in_progress` when work starts, to `completed` only after its goal's check passed and with the result in the note (for example `npm test -- packages/x: 42 passed`), to `blocked` while its outcome is unproven, and to `cancelled` when it is dropped (the user decided against it, or another task superseded it).",
             "When a plan's last task is `completed` or `cancelled`, run the plan `goal`'s check and record the result as a plan note.",
@@ -342,11 +380,33 @@ export default function (pi: ExtensionAPI) {
     }
 
     pi.registerCommand("plan", {
-        description: "Show every plan in the inspector; /plan <id> opens it on that plan",
+        description:
+            "Show every plan in the inspector; /plan <id> opens it on that plan; /plan run <id> starts a fresh session that executes it",
+        getArgumentCompletions: (prefix): AutocompleteItem[] => {
+            const plans = listPlans(repoRoot(process.cwd())).plans;
+            const trimmed = prefix.trimStart();
+            const run = /^run\s+(.*)$/.exec(trimmed);
+            if (run) {
+                const rest = run[1];
+                return plans
+                    .filter((item) => item.id.startsWith(rest))
+                    .map((item) => ({ value: `run ${item.id}`, label: item.id, description: item.title }));
+            }
+            return [
+                ...plans
+                    .filter((item) => item.id.startsWith(trimmed))
+                    .map((item) => ({ value: item.id, label: item.id, description: item.title })),
+                ...("run".startsWith(trimmed)
+                    ? [{ value: "run ", label: "run", description: "hand the plan to a fresh session" }]
+                    : []),
+            ];
+        },
         handler: async (args, ctx) => {
             const root = repoRoot(ctx.cwd);
             const list = listPlans(root);
-            const id = args.trim();
+            const trimmed = args.trim();
+            const run = /^run\s+(.+)$/.exec(trimmed);
+            const id = run ? run[1].trim() : trimmed;
             if (id) {
                 let plan: Plan | undefined;
                 try {
@@ -359,11 +419,17 @@ export default function (pi: ExtensionAPI) {
                     ctx.ui.notify(`No plan ${id} in ${plansDir(root)}.`, "error");
                     return;
                 }
+                if (run) {
+                    await runPlan(ctx, plan);
+                    return;
+                }
                 if (ctx.mode !== "tui") {
                     ctx.ui.notify(planText(plan), "info");
                     return;
                 }
-                await openPlans(ctx, list, id);
+                await openPlans(ctx, list, id, (plan) => {
+                    void runPlan(ctx, plan);
+                });
                 return;
             }
             if (ctx.mode !== "tui") {
@@ -374,7 +440,9 @@ export default function (pi: ExtensionAPI) {
                 ctx.ui.notify(`No plans in ${plansDir(root)}.`, "info");
                 return;
             }
-            await openPlans(ctx, list, undefined);
+            await openPlans(ctx, list, undefined, (plan) => {
+                void runPlan(ctx, plan);
+            });
         },
     });
 }

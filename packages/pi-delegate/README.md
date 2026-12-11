@@ -1,7 +1,7 @@
 # [@deathbeam/pi-delegate](https://www.npmjs.com/package/@deathbeam/pi-delegate)
 
 Run subagents in the background with `delegate`, and manage them with `delegate_list`, `delegate_steer`, `delegate_cancel`, `delegate_apply`, and `delegate_discard`.
-`/delegate` opens a fullscreen inspector for live and recent jobs.
+`/delegate` opens a fullscreen inspector for live and recent jobs, on a given job with `/delegate <id>`.
 
 ![/delegate inspector](media/screenshot.png)
 

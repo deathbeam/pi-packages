@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { describe, it } from "vitest";
 import { PlansScreen } from "../src/inspector.ts";
-import { listPlans, nextTask, planCount, planStatus, type Plan, type PlanTask } from "../src/store.ts";
+import { listPlans, nextTask, planCount, planOverview, planStatus, type Plan, type PlanTask } from "../src/store.ts";
 import { call, create, plan, project, setup, strip as plain, task, wire, type Setup } from "./helpers.ts";
 
 function themeStub() {
@@ -63,6 +63,11 @@ describe("plan", () => {
         await assert.rejects(call(setup_, "plan", { ...plan, plan: "../evil" }), /kebab-case/);
         await assert.rejects(call(setup_, "plan", { ...plan, plan: "a/b" }), /kebab-case/);
         assert.equal(existsSync(join(setup_.ctx.cwd, ".pi", "plans")), false);
+    });
+
+    it("reserves the id run for /plan run", async () => {
+        const setup_ = setup(project());
+        await assert.rejects(call(setup_, "plan", { ...plan, plan: "run" }), /Plan id "run" is reserved/);
     });
 
     it('rejects an omitted required field, including the literal "null"', async () => {
@@ -549,6 +554,86 @@ describe("/plan", () => {
             "opened on second",
         );
     });
+
+    it("hands the plan to a fresh session on run", async () => {
+        const setup_ = setup(project());
+        await create(setup_);
+        const calls: any[] = [];
+        setup_.ctx.newSession = async (options: any) => (calls.push(options), { cancelled: false });
+        const asked: [string, string][] = [];
+        setup_.ctx.ui.confirm = async (title: string, message: string) => (asked.push([title, message]), true);
+
+        await setup_.commands.plan!.handler("run foo", setup_.ctx);
+
+        assert.deepEqual(asked, [
+            ["Run plan foo?", "Starts a fresh session that executes it. This session stays on disk."],
+        ]);
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].parentSession, "/tmp/parent.jsonl");
+        const appended: any[] = [];
+        await calls[0].setup({ appendMessage: (message: any) => appended.push(message) });
+        assert.equal(appended.length, 1);
+        assert.equal(appended[0].role, "user");
+        assert.equal(appended[0].content[0].text, planOverview(stored(setup_, "foo")));
+        const sent: string[] = [];
+        await calls[0].withSession({ sendUserMessage: async (message: string) => sent.push(message) });
+        assert.match(sent[0]!, /Execute the plan above \(plan foo\)\./);
+    });
+
+    it("refuses to run a plan while the session is busy", async () => {
+        const setup_ = setup(project());
+        await create(setup_);
+        setup_.ctx.isIdle = () => false;
+        let calls = 0;
+        setup_.ctx.newSession = async () => (calls++, { cancelled: false });
+
+        await setup_.commands.plan!.handler("run foo", setup_.ctx);
+
+        assert.equal(calls, 0);
+        assert.match(setup_.notes.at(-1)!, /Finish the running turn first, then run the plan\./);
+    });
+
+    it("starts no session when the confirmation is declined, and asks nothing without UI", async () => {
+        const setup_ = setup(project());
+        await create(setup_);
+        let calls = 0;
+        setup_.ctx.newSession = async () => (calls++, { cancelled: false });
+        const asked: [string, string][] = [];
+        setup_.ctx.ui.confirm = async (title: string, message: string) => (asked.push([title, message]), false);
+
+        await setup_.commands.plan!.handler("run foo", setup_.ctx);
+
+        assert.equal(calls, 0);
+        assert.deepEqual(asked, [
+            ["Run plan foo?", "Starts a fresh session that executes it. This session stays on disk."],
+        ]);
+        setup_.ctx.hasUI = false;
+        await setup_.commands.plan!.handler("run foo", setup_.ctx);
+        assert.equal(calls, 1);
+        assert.equal(asked.length, 1, "no dialog without UI");
+    });
+
+    it("completes plan ids, filtered ids and the run form", async () => {
+        const setup_ = setup(project());
+        await create(setup_);
+        await call(setup_, "plan", { plan: "my-plan", title: "mine", goal: "g", detail: "d" });
+        const cwd = process.cwd();
+        process.chdir(setup_.ctx.cwd);
+        try {
+            const complete = setup_.commands.plan!.getArgumentCompletions;
+            const values = async (prefix: string) => (await complete(prefix)).map((item: any) => item.value);
+
+            assert.deepEqual((await values("")).sort(), ["foo", "my-plan", "run "]);
+            assert.deepEqual(await values("my"), ["my-plan"]);
+            assert.deepEqual(await values("r"), ["run "]);
+            assert.deepEqual((await values("run ")).sort(), ["run foo", "run my-plan"]);
+            assert.deepEqual(await values("run f"), ["run foo"]);
+            const runItem = (await complete("")).find((item: any) => item.value === "run ");
+            assert.equal(runItem.description, "hand the plan to a fresh session");
+        } finally {
+            process.chdir(cwd);
+        }
+    });
 });
 
 describe("nextTask", () => {
@@ -629,12 +714,14 @@ describe("PlansScreen", () => {
         unreadable: string[] = [],
         theme = themeStub().theme,
         plans: Plan[] = [foo, bar],
+        onRun?: (plan: Plan) => void,
     ) {
         const keys: any = {
             matches: (data: string, id: string) => data === id,
             getKeys: (id: string) => [id],
         };
         const drawn = { count: 0 };
+        const closed = { count: 0 };
         const value = new PlansScreen({
             plans,
             selected,
@@ -642,10 +729,11 @@ describe("PlansScreen", () => {
             theme,
             keys,
             height: () => height,
-            onClose: () => {},
+            onClose: () => (closed.count += 1),
+            onRun,
             requestRender: () => (drawn.count += 1),
         });
-        return { value, drawn };
+        return { value, drawn, closed };
     }
 
     it("renders the sidebar and the selected plan's detail", () => {
@@ -918,5 +1006,19 @@ describe("PlansScreen", () => {
         assert.ok(value.render(100).at(-3)!.endsWith("3–12/12"), "three lines down stops at the plan's end");
         value.handleMouse({ type: "wheel", x: 1, y: 4, wheelDelta: 1 } as any);
         assert.ok(value.render(100).some((line) => line.includes("other goal")));
+    });
+
+    it("runs the selected plan on Enter after closing, and ignores Enter with no readable plan", () => {
+        const runs: Plan[] = [];
+        const { value, closed } = screen("foo", 16, [], themeStub().theme, [foo, bar], (plan) => runs.push(plan));
+
+        value.handleInput("tui.select.confirm");
+
+        assert.equal(closed.count, 1);
+        assert.deepEqual(runs, [foo]);
+        const empty = screen(undefined, 16, ["broken"], themeStub().theme, [], (plan) => runs.push(plan));
+        empty.value.handleInput("tui.select.confirm");
+        assert.equal(empty.closed.count, 0);
+        assert.deepEqual(runs, [foo]);
     });
 });
