@@ -118,8 +118,9 @@ describe("registration", () => {
         const delegate = app.tool("delegate");
         const guidelines = delegate.promptGuidelines.join("\n");
         assert.match(guidelines, /self-contained brief/);
-        assert.match(guidelines, /`delegate`'s `skills`/);
-        assert.match(guidelines, /side tasks included/);
+        assert.match(guidelines, /`skills` for every skill whose description covers any part of the brief/);
+        assert.match(guidelines, /`tools` for every tool the brief names that the agent's own tools omit/);
+        assert.match(guidelines, /When unsure, pass it/);
         assert.match(guidelines, /instead of restating its rules in the brief/);
         const skills = delegate.parameters.properties.skills;
         assert.ok(skills, "delegate has no skills parameter");

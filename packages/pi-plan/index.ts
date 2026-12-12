@@ -95,7 +95,7 @@ export default function (pi: ExtensionAPI) {
         promptSnippet:
             "Create a plan for work with three or more tasks or that outlives one context. Write its goal and detail, then add every verifiable step as its own plan_task call, all in one message.",
         promptGuidelines: [
-            "When another agent works a plan task, give it the plan and task ids and have it read the task with `plan_get` (add the tool if it lacks it), then add only what the task lacks; never restate its goal or detail, and name large inputs by path, not inline.",
+            "When another agent works a plan task, give it the plan and task ids, pass `plan_get` as an extra tool in the call that starts the agent, and have it read the task from there; add only what the task lacks, never restate its goal or detail, and name large inputs by path, not inline.",
             "When another agent finishes a plan task, record its result with `plan_update` yourself; a second writer would overwrite plan state.",
             "`plan_update` a task to `in_progress` when work starts, to `completed` only after its goal's check passed and with the result in the note (for example `npm test -- packages/x: 42 passed`), to `blocked` while its outcome is unproven, and to `cancelled` when it is dropped (the user decided against it, or another task superseded it).",
             "When a plan's last task is `completed` or `cancelled`, run the plan `goal`'s check and record the result as a plan note.",

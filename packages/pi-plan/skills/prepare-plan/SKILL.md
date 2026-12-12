@@ -36,7 +36,7 @@ Write the plan with `plan` for the shell, then one `plan_task` per task. The pla
 
 7. **Create the plan.** Call `plan` once for the shell: `title`, the plan `goal`, and the `detail` from step 4. Then call `plan_task` once per task in execution order; they may all go in one turn, since the calls run in order.
 
-8. **Review the design.** For a non-trivial plan, right after creating it and whether or not work starts now, delegate a reviewer to attack it, giving it the plan id and the `plan_get` tool. Fold each accepted finding into the plan and record each rejected one with its reason in the plan `detail`. The step is done when every finding is in the plan and a plan note says the design was reviewed.
+8. **Review the design.** For a non-trivial plan, right after creating it and whether or not work starts now, delegate a reviewer to attack it. Fold each accepted finding into the plan and record each rejected one with its reason in the plan `detail`. The step is done when every finding is in the plan and a plan note says the design was reviewed.
 
 9. **Hand off to a fresh session.** Once the user approves the plan, move any decision made in chat that the executor needs into the plan `detail` or a plan note — the fresh session sees only the plan — then tell the user to run `/plan run <id>` to hand it off. Wait for that handoff before briefing any delegate.
 
