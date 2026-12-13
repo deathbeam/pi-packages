@@ -187,15 +187,19 @@ export async function applyClone(iso: IsolationState): Promise<ApplyResult> {
     // A changed submodule serializes as a "Subproject commit" hunk that git apply rejects outright.
     if ((await run(["diff", "--raw", SNAPSHOT_BRANCH, "HEAD"])).match(/^:160000 160000 /m))
         throw new Error("the delegate changed a submodule (gitlink), which git apply cannot carry; apply it manually");
+    // git apply cleans the old content and smudges the new of every file it touches, and git-lfs keeps
+    // its objects under $GIT_DIR/lfs. The main repo's .git is read-only in the sandbox and lacks the
+    // delegate's new objects, so the filters run against the clone's store, which holds both sides.
+    const mainGitDir = join(iso.clone, ".git");
     try {
-        await git(["apply", "--check", "-"], { cwd: root, input: patch });
+        await git(["apply", "--check", "-"], { cwd: root, gitDir: mainGitDir, workTree: root, input: patch });
     } catch (error) {
         // The patch was built on the exact snapshot, so a rejection means the tree moved after it.
         throw new Error(
             `${(error as Error).message} — the main tree changed since the snapshot; call delegate_apply again`,
         );
     }
-    await git(["apply", "-"], { cwd: root, input: patch });
+    await git(["apply", "-"], { cwd: root, gitDir: mainGitDir, workTree: root, input: patch });
     // Without --binary, binary files render as a name-only "Binary files differ" line.
     return {
         kind: "applied",

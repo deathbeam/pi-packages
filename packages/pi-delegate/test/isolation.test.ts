@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vitest";
+import { afterAll, describe, it, vi } from "vitest";
 import { applyClone, cloneStat, createIsolation, removeClone } from "../src/isolation.ts";
 import { cleanup, tempGitRepo } from "./helpers.ts";
+
+// The suite relocates HOME (helpers.ts), which hides git lfs install's global filter config, so this supplies it;
+// with `required` a failing filter is fatal, as it is in a real LFS checkout.
+const lfsFilter = {
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: "filter.lfs.process",
+    GIT_CONFIG_VALUE_0: "git-lfs filter-process",
+    GIT_CONFIG_KEY_1: "filter.lfs.required",
+    GIT_CONFIG_VALUE_1: "true",
+};
+const hasLfs = spawnSync("git", ["lfs", "version"]).status === 0;
 
 afterAll(cleanup);
 
@@ -99,6 +110,31 @@ describe("applyClone", () => {
                 await removeClone(iso);
             }
         } finally {
+            repo.remove();
+        }
+    });
+    // git-lfs writes under $GIT_DIR/lfs while cleaning and smudging, which the sandbox makes read-only for
+    // the main repo; the apply must run those filters against the clone's store and still land real content.
+    it.skipIf(!hasLfs)("applies LFS-tracked changes while the main repo's LFS store is unusable", async () => {
+        for (const [key, value] of Object.entries(lfsFilter)) vi.stubEnv(key, value);
+        const repo = tempGitRepo({ ".gitattributes": "*.bin filter=lfs\n", "old.bin": "old\n" });
+        try {
+            const iso = await createIsolation(repo.dir, "lfs1");
+            try {
+                // A file where git-lfs expects its directory blocks it for root too, which chmod does not.
+                rmSync(join(repo.dir, ".git", "lfs"), { recursive: true, force: true });
+                writeFileSync(join(repo.dir, ".git", "lfs"), "blocked\n");
+                rmSync(join(iso.clone, "old.bin"));
+                writeFileSync(join(iso.clone, "new.bin"), "new\n");
+                const result = await applyClone(iso);
+                assert.equal(result.kind, "applied");
+                assert.equal(existsSync(join(repo.dir, "old.bin")), false, "the deleted LFS file is still there");
+                assert.equal(readFileSync(join(repo.dir, "new.bin"), "utf8"), "new\n", "the new LFS file is a pointer");
+            } finally {
+                await removeClone(iso);
+            }
+        } finally {
+            vi.unstubAllEnvs();
             repo.remove();
         }
     });
