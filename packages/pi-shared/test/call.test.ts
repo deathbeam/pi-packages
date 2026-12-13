@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import type { Component } from "@earendil-works/pi-tui";
 import { describe, it } from "vitest";
-import { callRenderer, formatSearchCall } from "../src/view.ts";
+import { callRenderer, COLLAPSED_LINES, formatSearchCall } from "../src/view.ts";
 import { keyHint, plainTheme } from "./helpers.ts";
 
 /** Rendered rows without colors and without the padding every row carries to the width. */
@@ -56,6 +56,18 @@ describe("callRenderer", () => {
             "... (5 more lines, «key»to expand)",
         ]);
         assert.equal(rows(render("t", "", text, 2, true)).length, 9);
+    });
+
+    it("defaults the cap to COLLAPSED_LINES rows", () => {
+        const body = Array.from({ length: COLLAPSED_LINES + 2 }, (_, i) => `row ${i + 1}`).join("\n");
+        const renderCall = callRenderer(
+            "t",
+            () => "",
+            () => body,
+        );
+        const rendered = rows(renderCall({}, plainTheme, { expanded: false, keyHint }));
+        assert.equal(rendered.length, 1 + 1 + COLLAPSED_LINES + 1);
+        assert.equal(rendered.at(-1), "... (2 more lines, «key»to expand)");
     });
 });
 

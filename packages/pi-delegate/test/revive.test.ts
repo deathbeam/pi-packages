@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { afterAll, beforeAll, describe, it, vi } from "vitest";
 import {
-    agentDir,
     baseCtx,
     cleanup,
     fakePi,
@@ -340,7 +339,6 @@ describe("shared clone", () => {
             await cancelJob(app, isoCtx, owner);
             const discarded = await app.discard.execute("call", { id: owner.details.id }, undefined, () => {});
             assert.match(discarded.content[0].text, /Discarded the isolated clone/);
-            assert.equal(discarded.details.discarded, true);
             assert.equal(existsSync(owner.details.isolation.clone), false, "discard kept the clone");
             assert.equal(
                 app.savedEntries.filter((entry) => entry.data?.id === owner.details.id).at(-1)!.data.cloneClosed,

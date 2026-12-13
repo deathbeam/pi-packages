@@ -25,9 +25,6 @@ function image(data: string) {
     return { type: "image", data, mimeType: "image/png" };
 }
 
-// The read tool's "will be omitted" note is what the handoff strips once a description replaces the image.
-const omittedNote = "[Current model does not support images. The image will be omitted from this request.]";
-
 function transcript(data = "aGk=") {
     return [
         { role: "system", content: "sys" },
@@ -35,7 +32,7 @@ function transcript(data = "aGk=") {
         { role: "user", content: [{ type: "text", text: "see" }, image(data)] },
         {
             role: "toolResult",
-            content: [{ type: "text", text: `Read image file [image/png]\n${omittedNote}` }, image(data)],
+            content: [{ type: "text", text: "Read image file [image/png]" }, image(data)],
         },
     ];
 }

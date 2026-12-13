@@ -8,7 +8,7 @@ Monorepo of pi extensions. Each `packages/<name>/` is published to npm on its ow
 - List every shipped path in `package.json` `files`. Add `src`, `prompts` or `agents` there when you create them; `test` stays unpublished.
 - A helper with two or more callers lives in `packages/pi-shared`: a plain library, not a pi package (no `pi` key, stateless, pi packages as `peerDependencies`), imported through `dependencies` at `"*"`, so an install or update always takes the latest. A breaking change there is a major bump plus a release of every importer in the same publish run; `publish.sh` publishes it first.
 - Add a new package's `index.ts` to the root `package.json` `pi.extensions` too.
-- Each package README documents its tools, config and env vars. Keep it current with user-visible changes.
+- Each package README says what the package does and documents its config and env vars. Keep it current with user-visible changes; leave tool parameters and internals out, since the model already sees the tool schema.
 
 ## Commands
 
@@ -35,7 +35,7 @@ Monorepo of pi extensions. Each `packages/<name>/` is published to npm on its ow
 
 ## Tools
 
-- A strict model sends the literal string `"null"` for optionals it omits. pi drops `null` itself and rejects `"null"` for a number, boolean or enum optional before `execute`, so only a string optional needs the drop, and an array optional can arrive as `["null"]` (see `taskList` in pi-plan). Required params keep their value: `grep` with `pattern: "null"` searches for that text.
+- A strict model sends the literal string `"null"` for optionals it omits. pi drops `null` itself and rejects `"null"` for a number, boolean or enum optional before `execute`, so only a string optional needs the drop, and an array optional can arrive as `["null"]` (see `dropNullOptionals` in pi-shared). Required params keep their value: `grep` with `pattern: "null"` searches for that text.
 - `content` is what the model reads; `details` is what the renderer reads. Render from `details` and keep `content` stable.
 - Reuse pi's rendering. pi resolves `renderCall` and `renderResult` per slot: omit `renderCall` for the default `name key=value` line, omit `renderResult` for text with a 10-line cap, the expand hint and error styling. Write a renderer only for a genuinely custom view.
 - Overriding a built-in tool name (pi-hashline's `read`/`grep`/`edit`) inherits the built-in renderer for any slot you omit.

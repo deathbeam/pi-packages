@@ -37,11 +37,11 @@ import {
     type PlanStatus,
     type PlanTask,
 } from "./src/store.ts";
-/** A list arg's ids, or undefined when absent: pi also sends an omitted array as ["null"]. */
+/** A list arg's ids, or undefined when absent; dropNullOptionals has already dropped an omitted array. */
 function taskList(value: unknown, field: string): string[] | undefined {
     if (value === undefined) return undefined;
     if (!Array.isArray(value)) throw new Error(`${field} must be an array.`);
-    return value.length === 1 && value[0] === "null" ? undefined : (value as string[]);
+    return value as string[];
 }
 
 /** Whether following dependsOn from id leads back to target; the seen set stops a hand-edited cycle from hanging it. */
@@ -324,7 +324,7 @@ export default function (pi: ExtensionAPI) {
             const task = params.task ? plan.tasks.find((item) => item.id === params.task) : undefined;
             if (params.task && !task) throw new Error(`Plan ${plan.id} has no task ${params.task}.`);
             const text = task ? taskText(plan, task) : planOverview(plan);
-            return respond(text, { text });
+            return respond(text);
         },
 
         renderCall: callRenderer("plan_get", (args, theme) =>

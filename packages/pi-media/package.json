@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-media",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Image descriptions for vision-less models, plus image and speech generation tools for Pi",
   "type": "module",
   "license": "MIT",
@@ -28,9 +28,7 @@
     ]
   },
   "peerDependencies": {
-    "@earendil-works/pi-ai": "*",
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-tui": "*"
+    "@earendil-works/pi-coding-agent": "*"
   },
   "dependencies": {
     "@deathbeam/pi-shared": "*"

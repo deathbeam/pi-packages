@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-shared",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "description": "Helpers shared by the pi extension packages",
   "type": "module",
   "license": "MIT",

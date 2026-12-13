@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { anchorAt, createHarness, type Harness } from "./helpers.ts";
+import { computeChangedLineRange } from "../src/hashline";
 
 let h: Harness;
 
@@ -120,6 +122,20 @@ describe("edit", () => {
         assert.equal(fileText(file), "const x = 11;\nconst y = 2;\nconst z = 3;\nconst w = 4;\n");
     });
 
+    it('treats pos:"null" as omitted (append at EOF) and end:"null" as a single-line replace', async () => {
+        const file = h.write("null-string.ts", sample);
+        await h.agentLoopRun(h.byName.edit, {
+            path: file,
+            edits: [{ op: "replace", pos: anchorAt(await h.readText(file), 1), end: "null", lines: ["const x = 11;"] }],
+        });
+        assert.equal(fileText(file), "const x = 11;\nconst y = 2;\nconst z = 3;\n");
+        await h.agentLoopRun(h.byName.edit, {
+            path: file,
+            edits: [{ op: "append", pos: "null", lines: ["const w = 4;"] }],
+        });
+        assert.equal(fileText(file), "const x = 11;\nconst y = 2;\nconst z = 3;\nconst w = 4;\n");
+    });
+
     it("rejects an edit item that is not an object", async () => {
         const file = h.write("non-record.ts", sample);
         await assert.rejects(h.edit({ path: file, edits: [null] }), /Edit 0 must be an object/);
@@ -202,6 +218,29 @@ describe("edit", () => {
         await h.read({ path: file });
         await h.edit({ path: file, edits });
         assert.match(fileText(file), /const tail = 4;\n[\s\S]*const tail = 4;/);
+    });
+
+    it("reaches execute with a JSON-string edits payload", async () => {
+        const file = h.write("json-edits.ts", sample);
+        await h.agentLoopRun(h.byName.edit, {
+            path: file,
+            edits: JSON.stringify([
+                { op: "replace", pos: anchorAt(await h.readText(file), 2), lines: ["const y = 22;"] },
+            ]),
+        });
+        assert.equal(fileText(file), "const x = 1;\nconst y = 22;\nconst z = 3;\n");
+    });
+
+    it("lands an edit through a symlink in the real file", async () => {
+        const real = h.write("real-target.txt", sample);
+        const link = join(h.dir, "link.txt");
+        symlinkSync(real, link);
+        await h.edit({
+            path: link,
+            edits: [{ op: "replace", pos: anchorAt(await h.readText(link), 1), lines: ["const x = 11;"] }],
+        });
+        assert.equal(fileText(real), "const x = 11;\nconst y = 2;\nconst z = 3;\n");
+        assert.ok(lstatSync(link).isSymbolicLink());
     });
 });
 
@@ -300,5 +339,18 @@ describe("edits around a replaced range", () => {
             /E_EDIT_CONFLICT/,
         );
         assert.equal(fileText(file), "a\nb\nc\n");
+    });
+});
+
+describe("computeChangedLineRange", () => {
+    it("clamps EOF and empty-file changes to the result's lines", () => {
+        const range = (a: string, b: string) => {
+            const r = computeChangedLineRange(a, b);
+            return r && [r.firstChangedLine, r.lastChangedLine];
+        };
+        assert.deepEqual(range("", "a\nb\n"), [1, 2]);
+        assert.deepEqual(range("a\n", "a\nb\n"), [2, 2]);
+        assert.deepEqual(range("a\nb\nc\n", "a\nb\n"), [2, 2]);
+        assert.equal(range("a\n", "a\n"), null);
     });
 });

@@ -466,14 +466,23 @@ function warnDuplicateInsert(
     );
 }
 
-/**
- * Validate anchor hashes against the current file content.
- *
- * Checks every anchor in every edit for hash match (or fuzzy match when
- * textHint is available). Returns mismatches for stale-anchor retry and
- * appends boundary / single-anchor-range warnings to the shared warnings
- * array. On range-OOB, throws immediately.
- */
+function warnBoundaryDuplication(
+    edit: HashlineEdit,
+    adjacentLine: string | undefined,
+    edgeLine: string | undefined,
+    side: "after" | "before",
+    warnings: string[],
+): void {
+    if (adjacentLine === undefined || !edgeLine || !RE_SIGNIFICANT.test(edgeLine) || edgeLine !== adjacentLine.trim())
+        return;
+    warnings.push(
+        side === "after"
+            ? `Potential boundary duplication after ${describeEdit(edit)}: the replacement ends with a line that matches the next surviving line after trim.`
+            : `Potential boundary duplication before ${describeEdit(edit)}: the replacement starts with a line that matches the preceding surviving line after trim.`,
+    );
+}
+
+/** Validate anchors; collect mismatches and warnings, throw on out-of-range. */
 function validateAnchorEdits(
     edits: HashlineEdit[],
     lineIndex: LineIndex,
@@ -546,30 +555,20 @@ function validateAnchorEdits(
                         `Single-anchor replace at ${describeEdit(edit)} swapped only line ${edit.pos.line}, but you supplied ${edit.lines.length} replacement lines. If you meant to replace a range, add end. If you meant to expand one line into many, ignore this.`,
                     );
                 }
-                const nextLine = lineIndex.fileLines[endLine];
-                const replacementLastLine = edit.lines.at(-1)?.trim();
-                if (
-                    nextLine !== undefined &&
-                    replacementLastLine &&
-                    RE_SIGNIFICANT.test(replacementLastLine) &&
-                    replacementLastLine === nextLine.trim()
-                ) {
-                    warnings.push(
-                        `Potential boundary duplication after ${describeEdit(edit)}: the replacement ends with a line that matches the next surviving line after trim.`,
-                    );
-                }
-                const prevLine = lineIndex.fileLines[edit.pos.line - 2];
-                const replacementFirstLine = edit.lines[0]?.trim();
-                if (
-                    prevLine !== undefined &&
-                    replacementFirstLine &&
-                    RE_SIGNIFICANT.test(replacementFirstLine) &&
-                    replacementFirstLine === prevLine.trim()
-                ) {
-                    warnings.push(
-                        `Potential boundary duplication before ${describeEdit(edit)}: the replacement starts with a line that matches the preceding surviving line after trim.`,
-                    );
-                }
+                warnBoundaryDuplication(
+                    edit,
+                    lineIndex.fileLines[endLine],
+                    edit.lines.at(-1)?.trim(),
+                    "after",
+                    warnings,
+                );
+                warnBoundaryDuplication(
+                    edit,
+                    lineIndex.fileLines[edit.pos.line - 2],
+                    edit.lines[0]?.trim(),
+                    "before",
+                    warnings,
+                );
                 break;
             }
             case "append":
@@ -590,13 +589,7 @@ function validateAnchorEdits(
     return { mismatches };
 }
 
-/**
- * Resolve validated edits into ordered, conflict-free character-level spans.
- *
- * Each edit is mapped through resolveEditToSpan (which may produce a noop),
- * duplicate spans are deduplicated, conflicts are rejected, and the remaining
- * spans are sorted back-to-front for safe in-place assembly.
- */
+/** Resolve edits to ordered, conflict-free spans. */
 function resolveEditSpans(
     edits: HashlineEdit[],
     content: string,
@@ -657,14 +650,7 @@ function assembleEditResult(content: string, spans: ResolvedEditSpan[], signal: 
     return result;
 }
 
-/**
- * Apply hashline-anchored edits to file content.
- *
- * Three-phase pipeline:
- *   1. validateAnchorEdits: check hash matches, collect warnings + mismatches
- *   2. resolveEditSpans: map edits to character spans, dedup, conflict-detect, sort
- *   3. assembleEditResult: apply spans back-to-front, compute changed range
- */
+/** Apply hashline-anchored edits to file content. */
 export function applyHashlineEdits(
     content: string,
     edits: HashlineEdit[],

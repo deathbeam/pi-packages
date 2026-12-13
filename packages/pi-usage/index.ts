@@ -1,10 +1,10 @@
 /** /usage — fullscreen token usage and cost dashboard. */
 
-import { dirname, join } from "node:path";
-import type { ExtensionAPI, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
+import { join } from "node:path";
+import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
-import { formatCost, formatTokens } from "@deathbeam/pi-shared";
+import { formatCost, formatTokens, sessionRoot } from "@deathbeam/pi-shared";
 import {
     tokenCell,
     clip,
@@ -40,6 +40,8 @@ import {
 type Column = {
     label: string;
     width: number;
+    /** Drop priority on a narrow terminal: lower drops first; absent means never dropped. */
+    drop?: number;
     cell: (stats: Stats, requests: number, totalCost: number, row: GroupRow | undefined, theme: Theme) => string;
 };
 type BodyRow = GroupRow & { parent?: string };
@@ -69,20 +71,32 @@ const COLUMNS: Column[] = [
     {
         label: "Share",
         width: 13,
+        drop: 3,
         cell: (s, _r, totalCost, _row, theme) => shareBar(s.cost, totalCost, theme),
     },
-    { label: "Reqs", width: 6, cell: (_s, requests) => formatTokens(requests) },
-    { label: "In", width: 7, cell: (s) => tokenCell(s.input) },
-    { label: "Out", width: 7, cell: (s) => tokenCell(s.output) },
+    { label: "Reqs", width: 6, drop: 8, cell: (_s, requests) => formatTokens(requests) },
+    { label: "In", width: 7, drop: 7, cell: (s) => tokenCell(s.input) },
+    { label: "Out", width: 7, drop: 6, cell: (s) => tokenCell(s.output) },
     // Cost already prices read/write differently; one combined token column is enough.
-    { label: "Cache", width: 7, cell: (s) => tokenCell(s.cacheRead + s.cacheWrite) },
-    { label: "Hit%", width: 5, cell: (s, _r, _t, _row, theme) => hitPct(s, theme) },
+    { label: "Cache", width: 7, drop: 5, cell: (s) => tokenCell(s.cacheRead + s.cacheWrite) },
+    { label: "Hit%", width: 5, drop: 4, cell: (s, _r, _t, _row, theme) => hitPct(s, theme) },
     // One decimal keeps the usual sub-1% failure rates readable instead of a wall of 0%.
-    { label: "Abort%", width: 6, cell: (s, requests, _t, _row, theme) => ratePct(s.aborts, requests, theme, 5, 1) },
-    { label: "Err%", width: 6, cell: (s, requests, _t, _row, theme) => ratePct(s.apiErrors, requests, theme, 5, 1) },
+    {
+        label: "Abort%",
+        width: 6,
+        drop: 0,
+        cell: (s, requests, _t, _row, theme) => ratePct(s.aborts, requests, theme, 5, 1),
+    },
+    {
+        label: "Err%",
+        width: 6,
+        drop: 1,
+        cell: (s, requests, _t, _row, theme) => ratePct(s.apiErrors, requests, theme, 5, 1),
+    },
     {
         label: "Tool%",
         width: 6,
+        drop: 2,
         cell: (s, _r, _t, _row, theme) => ratePct(s.toolErrors, sumCounts(s.tools), theme, 5, 1),
     },
 ];
@@ -97,9 +111,9 @@ function layout(width: number, allColumns: Column[]): { nameWidth: number; colum
         return cols.reduce((sum, c) => sum + c.width + 1, 0);
     }
     let columns = allColumns;
-    for (const label of ["Abort%", "Err%", "Tool%", "Share", "Hit%", "Cache", "Out", "In", "Reqs", "Δ"]) {
+    for (const column of allColumns.filter((c) => c.drop !== undefined).sort((a, b) => a.drop! - b.drop!)) {
         if (width - used(columns) >= MIN_NAME_WIDTH) break;
-        columns = columns.filter((c) => c.label !== label);
+        columns = columns.filter((c) => c !== column);
     }
     return { nameWidth: Math.max(4, width - used(columns)), columns };
 }
@@ -157,12 +171,7 @@ export default function (pi: ExtensionAPI) {
             };
             let render = () => {};
             const agentDir = getAgentDir();
-            // Under the default layout this is one project's encoded-cwd dir, so scan its parent to count every project.
-            const projectDir = ctx.sessionManager.getSessionDir();
-            // shortcut: cast, ReadonlySessionManager lacks usesDefaultSessionDir, drop it once pi adds the method
-            const sm = ctx.sessionManager as SessionManager;
-            // pi --no-session reports "", and dirname("") is the cwd, so an absent dir must scan nothing.
-            const sessionDir = projectDir && sm.usesDefaultSessionDir() ? dirname(projectDir) : projectDir;
+            const sessionDir = sessionRoot(ctx.sessionManager);
             const abort = new AbortController();
             const loaded = collectUsage(
                 sessionDir,
@@ -228,6 +237,7 @@ export default function (pi: ExtensionAPI) {
                 const deltaColumn: Column = {
                     label: "Δ",
                     width: 9,
+                    drop: 9,
                     cell: (_s, _r, _t, row, _theme) => deltaText(row?.delta, theme),
                 };
                 /** Tabs around the active one that fit `budget`; the active tab is never dropped. */
@@ -418,8 +428,8 @@ export default function (pi: ExtensionAPI) {
                             group = VIEWS.findIndex((g) => g !== "summary" && !used.has(g));
                             if (group < 0) group = VIEWS.indexOf(dayFilter() ? "provider" : "day");
                             cursor = top = 0;
-                        } else if ((data === "[" || data === "]") && filters().at(-1)?.mode === "day") {
-                            const filter = filters().at(-1)!;
+                        } else if ((data === "[" || data === "]") && dayFilter()) {
+                            const filter = dayFilter()!;
                             const next = dayKey(dayWindow(filter.key, data === "]" ? 1 : -1).since);
                             if (next <= dayKey(Date.now())) filter.key = next;
                         } else if (

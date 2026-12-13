@@ -2,18 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync, rmSync } from "node:fs";
 import { afterAll, describe, it } from "vitest";
 import { DEFAULT_MAX_BYTES, renderDiff } from "@earendil-works/pi-coding-agent";
-import { cappedRows, hardBreaks } from "@deathbeam/pi-shared";
+import { cappedRows, COLLAPSED_LINES, hardBreaks, STATUS_STYLE } from "@deathbeam/pi-shared";
 import {
     appendOutput,
     capDiff,
-    COLLAPSED_OUTPUT_LINES,
     idleSegment,
     jobLine,
     limitOutput,
     piDiff,
     reportText,
     resultPreview,
-    STATUS_COLORS,
     statusText,
     toolCallDetail,
     usageFromMessages,
@@ -28,8 +26,9 @@ afterAll(cleanup);
 const bare = { fg: (_color: string, text: string) => text } as any;
 
 describe("statusText", () => {
-    it("knows exactly the five job statuses", () => {
-        assert.deepEqual(Object.keys(STATUS_COLORS).sort(), ["cancelled", "done", "failed", "interrupted", "running"]);
+    it("knows every job status", () => {
+        for (const status of ["cancelled", "done", "failed", "interrupted", "running"] as const)
+            assert.ok(STATUS_STYLE[status], status);
     });
 
     // One vocabulary: every status renders through statusText, and only the running one is a progress mark.
@@ -60,7 +59,7 @@ describe("appendOutput", () => {
             keyHint,
         );
         const rows = children.flatMap((child) => child.render(40));
-        assert.equal(rows.length, COLLAPSED_OUTPUT_LINES + 1);
+        assert.equal(rows.length, COLLAPSED_LINES + 1);
         assert.match(rows.at(-1)!, /more lines/);
     });
 });
@@ -370,7 +369,7 @@ describe("cappedRows", () => {
                 renders++;
                 return [`${width} columns`, "second row"];
             },
-            COLLAPSED_OUTPUT_LINES,
+            COLLAPSED_LINES,
             theme,
             keyHint,
         );

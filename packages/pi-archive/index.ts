@@ -2,8 +2,16 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { callArg, formatSearchCall, moreLines } from "@deathbeam/pi-shared";
-import type { ExtensionAPI, SessionManager } from "@earendil-works/pi-coding-agent";
+import {
+    callArg,
+    COLLAPSED_LINES,
+    dropNullOptionals,
+    formatSearchCall,
+    jsonlLines,
+    moreLines,
+    sessionRoot,
+} from "@deathbeam/pi-shared";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Container, Spacer, Text, TruncatedText } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
@@ -41,11 +49,8 @@ const DEFAULT_PER_SESSION = 3;
 const MAX_PER_SESSION = 1000;
 const MAX_OFFSET = 10000;
 const MAX_SEARCH_LIMIT = 100;
-const READ_CHUNK_BYTES = 64 * 1024;
-const MAX_LINE_BYTES = 16 * 1024 * 1024;
 const EXCERPT_RADIUS = 150;
 const TITLE_MAX_CHARS = 120;
-const COLLAPSED_LINES = 10;
 const OPTION_BOUNDS = [
     { name: "limit", min: 1, max: MAX_SEARCH_LIMIT },
     { name: "perSession", min: 1, max: MAX_PER_SESSION },
@@ -99,55 +104,6 @@ function termPattern(term: string): RegExp | null {
     return /^[\x20\x21\x23-\x5b\x5d-\x7e]+$/.test(term)
         ? new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i")
         : null;
-}
-
-/** LF-only JSONL: readline also splits literal U+2028/U+2029 inside JSON strings. */
-async function scanJsonLines(
-    file: string,
-    signal: AbortSignal | undefined,
-    onLine: (line: string) => boolean,
-): Promise<{ stopped: boolean; oversizedLines: number }> {
-    let pending = "";
-    let pendingBytes = 0;
-    let skippingLine = false;
-    let oversizedLines = 0;
-    let stopped = false;
-
-    try {
-        const stream = fs.createReadStream(file, { encoding: "utf8", highWaterMark: READ_CHUNK_BYTES });
-        for await (const chunk of stream) {
-            if (signal?.aborted) {
-                stopped = true;
-                break;
-            }
-            const text = chunk as string;
-            let start = 0;
-            for (let newline = text.indexOf("\n"); newline !== -1; newline = text.indexOf("\n", start)) {
-                if (skippingLine) skippingLine = false;
-                else if (!onLine(pending + text.slice(start, newline))) {
-                    stopped = true;
-                    break;
-                }
-                pending = "";
-                pendingBytes = 0;
-                start = newline + 1;
-            }
-            if (stopped) break;
-            const tail = text.slice(start);
-            pending += tail;
-            pendingBytes += Buffer.byteLength(tail);
-            if (pendingBytes > MAX_LINE_BYTES) {
-                oversizedLines++;
-                pending = "";
-                pendingBytes = 0;
-                skippingLine = true;
-            }
-        }
-        if (!stopped && !signal?.aborted && pending && !skippingLine) onLine(pending);
-        return { stopped: stopped || (signal?.aborted ?? false), oversizedLines };
-    } catch {
-        return { stopped: true, oversizedLines };
-    }
 }
 
 function matchesAll(text: string, terms: string[]): boolean {
@@ -261,25 +217,36 @@ async function searchSessions(
         // shortcut: newest hits require scanning each file, index offsets when archive searches get slow
         const fileMessages: ArchiveMatch[] = [];
         const fileTools: ArchiveMatch[] = [];
-        const scan = await scanJsonLines(file, signal, (line) => {
-            if (patterns.some((pattern) => pattern && !pattern.test(line))) return true;
-            const parsed = parseJsonLine(line);
-            if (!parsed) return true;
-            const et = entryText(parsed);
-            if (!et || !matchesAll(et.text, terms)) return true;
-            const bucket = et.role === "toolResult" ? fileTools : fileMessages;
-            bucket.push({
-                file,
-                project: projectLabel(dir),
-                date: fileDate(name),
-                role: et.role,
-                excerpt: excerptAround(et.text, terms),
-                currentSession: file === opts.currentFile,
-                sameProject: currentDirName !== undefined && dir === currentDirName,
-            });
-            if (bucket.length > perSession) bucket.shift();
-            return true;
-        });
+        let oversizedLines = 0;
+        let stopped = false;
+        try {
+            for await (const line of jsonlLines(file, { onOversized: () => oversizedLines++ })) {
+                if (signal?.aborted) {
+                    stopped = true;
+                    break;
+                }
+                if (patterns.some((pattern) => pattern && !pattern.test(line))) continue;
+                const parsed = parseJsonLine(line);
+                if (!parsed) continue;
+                const et = entryText(parsed);
+                if (!et || !matchesAll(et.text, terms)) continue;
+                const bucket = et.role === "toolResult" ? fileTools : fileMessages;
+                bucket.push({
+                    file,
+                    project: projectLabel(dir),
+                    date: fileDate(name),
+                    role: et.role,
+                    excerpt: excerptAround(et.text, terms),
+                    currentSession: file === opts.currentFile,
+                    sameProject: currentDirName !== undefined && dir === currentDirName,
+                });
+                if (bucket.length > perSession) bucket.shift();
+            }
+            if (signal?.aborted) stopped = true;
+        } catch {
+            // jsonlLines rejects on a read error: keep this file's partial hits and stop the scan.
+            stopped = true;
+        }
         filesScanned++;
         // shortcut: prefer dialogue with one tool hit, add relevance ranking when noisy matches persist
         const keepMessages = fileTools.length && perSession > 1 ? perSession - 1 : perSession;
@@ -290,11 +257,11 @@ async function searchSessions(
             if (skipped < offset) skipped++;
             else if (matches.length < limit) matches.push(hit);
         }
-        if (scan.stopped) {
+        if (stopped) {
             incompleteReason ??= signal?.aborted ? "aborted" : "scan stopped";
             break;
         }
-        if (scan.oversizedLines > 0) incompleteReason ??= "oversized line";
+        if (oversizedLines > 0) incompleteReason ??= "oversized line";
         if (matches.length >= limit) {
             limitReached = true;
             break;
@@ -315,12 +282,16 @@ async function searchSessions(
 
 async function firstUserTitle(file: string): Promise<string | null> {
     let title: string | null = null;
-    await scanJsonLines(file, undefined, (line) => {
-        const et = entryText(parseJsonLine(line));
-        if (et?.role !== "user" || !et.text.trim()) return true;
-        title = et.text.length > TITLE_MAX_CHARS ? et.text.slice(0, TITLE_MAX_CHARS) + "…" : et.text;
-        return false;
-    });
+    try {
+        for await (const line of jsonlLines(file)) {
+            const et = entryText(parseJsonLine(line));
+            if (et?.role !== "user" || !et.text.trim()) continue;
+            title = et.text.length > TITLE_MAX_CHARS ? et.text.slice(0, TITLE_MAX_CHARS) + "…" : et.text;
+            break;
+        }
+    } catch {
+        // Unreadable file: leave the title absent.
+    }
     return title;
 }
 
@@ -472,17 +443,9 @@ export default function (pi: ExtensionAPI) {
             return container;
         },
         async execute(_toolCallId, rawParams, signal, onUpdate, ctx) {
-            // Strict models inject literal "null" for optional params they omit; drop it from those, never from the query.
-            const params = { ...rawParams } as typeof rawParams & Record<string, unknown>;
-            for (const key of ["session", "limit", "perSession", "offset"]) {
-                if (params[key] === null || params[key] === "null") delete params[key];
-            }
+            const params = dropNullOptionals(rawParams, ["session", "limit", "perSession", "offset"]);
             const sessionDir = ctx.sessionManager.getSessionDir();
-            // Default sessions nest under an encoded-cwd dir; a custom session dir holds the JSONL files directly.
-            // shortcut: cast, ReadonlySessionManager lacks usesDefaultSessionDir, drop it once pi adds the method
-            const sm = ctx.sessionManager as SessionManager;
-            // pi --no-session reports "", and dirname("") is the cwd, so an absent dir must scan nothing.
-            const root = sessionDir && sm.usesDefaultSessionDir() ? path.dirname(sessionDir) : sessionDir;
+            const root = sessionRoot(ctx.sessionManager);
             const result = await searchSessions(
                 root,
                 params.query,

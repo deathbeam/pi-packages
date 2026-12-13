@@ -336,7 +336,10 @@ describe("model discovery", () => {
 
     it("throws on a failed or malformed list, so pi keeps the previous models", async () => {
         stubFetch(500, {});
-        await assert.rejects(loadExtension().refreshModels!(refreshContext().context), /HTTP 500/);
+        await assert.rejects(
+            loadExtension().refreshModels!(refreshContext().context),
+            /OpenCode model list failed: 500/,
+        );
         stubFetch(200, {});
         await assert.rejects(loadExtension().refreshModels!(refreshContext().context), /no data array/);
     });

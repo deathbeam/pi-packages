@@ -10,6 +10,15 @@ type RefreshContext = {
     publish(publication: { persist: { models: readonly any[]; checkedAt: number } }): unknown;
 };
 
+/** The OpenAI-compatible fields every catalog provider shares; a caller adds its own `supportsReasoningEffort`. */
+export const OPENAI_COMPAT = {
+    supportsStore: false,
+    supportsDeveloperRole: false,
+    supportsUsageInStreaming: true,
+    supportsStrictMode: false,
+    maxTokensField: "max_tokens",
+} as const;
+
 /**
  * The refreshModels body every catalog-backed provider shares: pi's own persisted catalog first, the consumer's
  * fallback when nothing was stored, and one network fetch published for the next session when pi allows it.
@@ -36,4 +45,58 @@ export function catalogRefresh<T>(options: {
         });
         return models;
     };
+}
+
+/** Fetches one catalog page shaped `{ data: [...] }`; the Authorization header goes out only with a key. */
+export async function fetchModelList<T>(
+    url: string,
+    label: string,
+    options: { apiKey?: string; signal: AbortSignal; timeoutMs?: number },
+): Promise<T[]> {
+    const response = await fetch(url, {
+        headers: {
+            Accept: "application/json",
+            ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}),
+        },
+        signal: AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000)]),
+    });
+    if (!response.ok) throw new Error(`${label} failed: ${response.status} ${await response.text()}`);
+    const payload = (await response.json()) as { data?: unknown };
+    if (!Array.isArray(payload.data)) throw new Error(`${label} has no data array`);
+    return payload.data as T[];
+}
+
+/** The persist mapper a catalog provider registers: its id on every model, its api and baseUrl as the defaults. */
+export function providerPersist<T extends { api?: string; baseUrl?: string }>(
+    providerId: string,
+    api: string,
+    baseUrl: string,
+): (models: T[]) => T[] {
+    return (models) =>
+        models.map(
+            (model) =>
+                ({ ...model, provider: providerId, api: model.api ?? api, baseUrl: model.baseUrl ?? baseUrl }) as T,
+        );
+}
+
+/** One lazily created id per key, kept for the process: a provider's per-pi-session id. */
+export function perSession(create: () => string): (key: string | undefined) => string {
+    const sessions = new Map<string, string>();
+    return (key) => {
+        const mapKey = key ?? "";
+        let id = sessions.get(mapKey);
+        if (!id) {
+            id = create();
+            sessions.set(mapKey, id);
+        }
+        return id;
+    };
+}
+
+/** pi's onPayload runs first and its result (the payload, when it returns undefined) is what the transform shapes. */
+export function payloadHook(
+    options: { onPayload?: (payload: any, model: any) => unknown | Promise<unknown> } | undefined,
+    transform: (payload: any) => any,
+): (payload: any, model: any) => Promise<any> {
+    return async (payload, model) => transform((await options?.onPayload?.(payload, model)) ?? payload);
 }

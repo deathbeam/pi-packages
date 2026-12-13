@@ -147,7 +147,7 @@ function isStringArray(value: unknown): value is string[] {
     return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
-function isTextReplaceKey(key: string): boolean {
+export function isTextReplaceKey(key: string): boolean {
     return key === "oldText" || key === "newText" || key === "old_text" || key === "new_text";
 }
 

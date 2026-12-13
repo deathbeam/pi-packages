@@ -1,7 +1,7 @@
 import type { KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
 import { Text, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
-import { argText, cappedRows, markdownRows, resultText } from "@deathbeam/pi-shared";
-import { planCount, planStatus, type Plan, type PlanList, type PlanStatus, type PlanTask } from "./store.ts";
+import { argText, cappedRows, COLLAPSED_LINES, markdownRows, resultText, STATUS_STYLE } from "@deathbeam/pi-shared";
+import { planCount, planStatus, STATUSES, type Plan, type PlanList, type PlanStatus, type PlanTask } from "./store.ts";
 
 /** What a plan tool result carries for its renderer. */
 export type PlanDetails = {
@@ -11,8 +11,6 @@ export type PlanDetails = {
     id?: string;
     /** plan_update: the note this call appended. */
     note?: string;
-    /** plan_get: the markdown this call returned. */
-    text?: string;
     /** plan_list: every plan the call found, newest write first. */
     list?: PlanList;
 };
@@ -23,27 +21,17 @@ type ToolResult = { content: { type: string; text?: string }[]; details?: unknow
 /** What pi hands a renderer beside the result: whether the call failed, and the expand keybinding. */
 type ViewContext = { isError: boolean; keyHint: KeybindingHints["keyHint"] };
 
-/** One glyph and color per status; pi-delegate's STATUS_ICONS mirrors these (packages/pi-delegate/src/format.ts), so edit both together. */
-const STATUS = {
-    pending: { glyph: "○", color: "muted" },
-    in_progress: { glyph: "◐", color: "warning" },
-    completed: { glyph: "✓", color: "success" },
-    blocked: { glyph: "✗", color: "error" },
-    cancelled: { glyph: "✗", color: "muted" },
-} as const satisfies Record<PlanStatus, { glyph: string; color: string }>;
-
-/** pi caps a collapsed tool result at ten rows; the expansion shows all of them. */
-const COLLAPSED_LINES = 10;
-
 /** An unknown status (an old session's result, a hand-edited file) shows as its raw value rather than crashing pi. */
 export function statusText(theme: Theme, status: PlanStatus): string {
-    const style = STATUS[status];
+    const style = (STATUSES as readonly string[]).includes(status) ? STATUS_STYLE[status] : undefined;
     return style ? theme.fg(style.color, style.glyph) : theme.fg("muted", String(status));
 }
 
 /** A status word in its status color; anything that is not a status shows nothing. */
 export function statusArg(theme: Theme, status: unknown): string {
-    return typeof status === "string" && status in STATUS ? theme.fg(STATUS[status as PlanStatus].color, status) : "";
+    return typeof status === "string" && (STATUSES as readonly string[]).includes(status)
+        ? theme.fg(STATUS_STYLE[status as PlanStatus].color, status)
+        : "";
 }
 
 /** The plan a call names, as pi-delegate's jobTarget names its job. */
@@ -136,16 +124,15 @@ export function changeView(
     );
 }
 
-/** plan and plan_get return markdown: the plan header, or the plan heading line and the task's brief. */
+/** plan_get returns markdown: the plan header, or the plan heading line and the task's brief. */
 export function markdownView(
     result: ToolResult,
     options: { expanded: boolean },
     theme: Theme,
     context: ViewContext,
 ): Component {
-    const d = detailsOf(result, context);
-    const text = d?.text;
-    if (!text) return errorView(resultText(result), theme, context.isError);
+    const text = resultText(result);
+    if (context.isError || !text) return errorView(text, theme, context.isError);
     return cappedRows(
         (width) => ["", ...markdownRows(text, width)],
         options.expanded ? Infinity : COLLAPSED_LINES + 1,

@@ -29,8 +29,8 @@ const MAX_COOLDOWN_MS = 30 * 60_000;
 function settingsCombos(file: string): Record<string, unknown> | undefined {
     try {
         return JSON.parse(fs.readFileSync(file, "utf8"))?.combos ?? {};
-    } catch {
-        return fs.existsSync(file) ? undefined : {};
+    } catch (error) {
+        return (error as NodeJS.ErrnoException).code === "ENOENT" ? {} : undefined;
     }
 }
 
@@ -147,17 +147,18 @@ async function pipe(
             if (event === except) continue;
             const { provider, model, usage } = event.error;
             if (
-                usage.input ||
-                usage.output ||
-                usage.cacheRead ||
-                usage.cacheWrite ||
-                usage.totalTokens ||
-                usage.cost.total
+                [
+                    usage.input,
+                    usage.output,
+                    usage.cacheRead,
+                    usage.cacheWrite,
+                    usage.totalTokens,
+                    usage.cost.total,
+                ].some(Boolean)
             )
                 appendUsage({ kind: "combo", provider, model, usage });
         }
     };
-    let failure: ErrorEvent | undefined;
     const ordered = [...members.filter((member) => !cooling(member)), ...members.filter(cooling)];
     for (const member of ordered) {
         let start: AssistantMessageEvent | undefined;
@@ -170,7 +171,6 @@ async function pipe(
                         continue;
                     }
                     if (event.type === "error" && event.reason !== "aborted") {
-                        failure = event;
                         failed(member, event);
                         break;
                     }
@@ -194,17 +194,17 @@ async function pipe(
                 out.push(event);
                 return out.end(event.error);
             }
-            failure = event;
             failed(member, event);
         }
     }
     // shortcut: every member stream ends with done or error, so a silent one ends this stream without a result.
+    let failure = failures.at(-1)?.event;
     if (failure) {
         // pi restarts a turn only on a retryable error, so a member that is merely throttled must win over
         // one on cooldown whose error is final.
-        const retryable = failures.find(({ event }) => isRetryableAssistantError(event.error));
-        if (retryable) failure = retryable.event;
-        const selected = failure;
+        const retryable = failures.find(({ event }) => isRetryableAssistantError(event.error))?.event;
+        const selected = retryable ?? failure;
+        failure = selected;
         // Otherwise name them all: a member on cooldown is tried last, so its known error would hide the fresh one.
         if (!retryable && failures.length > 1)
             failure = {

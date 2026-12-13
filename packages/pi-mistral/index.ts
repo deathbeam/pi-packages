@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { arch, platform, release } from "node:os";
-import { catalogRefresh } from "@deathbeam/pi-shared";
+import { catalogRefresh, fetchModelList, payloadHook, perSession } from "@deathbeam/pi-shared";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
 import { mistralConversationsApi } from "@earendil-works/pi-ai/compat";
@@ -84,35 +84,30 @@ function toModel(card: ModelCard): Model<"mistral-conversations"> {
 
 /** Chat models Mistral serves that the built-in catalog does not list yet. */
 async function fetchUnknownModels(
-    key: string,
+    key: string | undefined,
     signal: AbortSignal,
     known: ReadonlySet<string>,
 ): Promise<Model<"mistral-conversations">[]> {
-    const response = await fetch(`${BASE_URL}/v1/models`, {
-        headers: { Authorization: `Bearer ${key}` },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    const cards = await fetchModelList<ModelCard>(`${BASE_URL}/v1/models`, "Mistral model list", {
+        apiKey: key,
+        signal,
     });
-    if (!response.ok) throw new Error(`Mistral model list: HTTP ${response.status}`);
-    const payload = (await response.json()) as { data?: ModelCard[] };
-    if (!Array.isArray(payload.data)) throw new Error("Mistral model list has no data array");
     // Alias ids such as mistral-large-latest are listed as separate entries; keep canonical ids only.
-    const aliases = new Set(payload.data.flatMap((card) => (card.aliases ?? []).filter((alias) => alias !== card.id)));
-    return payload.data
-        .filter((card) => card.capabilities?.completion_chat === true && !aliases.has(card.id) && !known.has(card.id))
+    const aliases = new Set(cards.flatMap((card) => (card.aliases ?? []).filter((alias) => alias !== card.id)));
+    return cards
+        .filter(
+            (card) =>
+                typeof card.id === "string" &&
+                typeof card.max_context_length === "number" &&
+                card.capabilities?.completion_chat === true &&
+                !aliases.has(card.id) &&
+                !known.has(card.id),
+        )
         .map(toModel);
 }
 
 export default function (pi: ExtensionAPI): void {
-    const sessions = new Map<string, string>();
-    const affinity = (sessionId: string | undefined): string => {
-        const key = sessionId ?? "";
-        let session = sessions.get(key);
-        if (!session) {
-            session = newSessionId();
-            sessions.set(key, session);
-        }
-        return session;
-    };
+    const affinity = perSession(newSessionId);
 
     // A provider override sees the member model; the `before_provider_*` hooks only see the combo.
     pi.registerProvider("mistral", {
@@ -122,10 +117,9 @@ export default function (pi: ExtensionAPI): void {
             return mistralConversationsApi().streamSimple(model, context, {
                 ...options,
                 headers: vibeHeaders(options?.headers, session),
-                onPayload: async (payload, requestModel) => {
-                    const next = (await options?.onPayload?.(payload, requestModel)) ?? payload;
-                    return isObject(next) ? { ...next, metadata: requestMetadata(session) } : next;
-                },
+                onPayload: payloadHook(options, (next) =>
+                    isObject(next) ? { ...next, metadata: requestMetadata(session) } : next,
+                ),
             });
         },
         // pi calls this offline first, to restore what the last fetch persisted, then with network.
@@ -134,7 +128,7 @@ export default function (pi: ExtensionAPI): void {
             fetch: async (key, signal) => {
                 const builtin = getBuiltinModels("mistral");
                 const known = new Set(builtin.map((model) => model.id));
-                return [...builtin, ...(await fetchUnknownModels(key ?? "", signal, known))];
+                return [...builtin, ...(await fetchUnknownModels(key, signal, known))];
             },
         }),
     });

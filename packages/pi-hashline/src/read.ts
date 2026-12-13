@@ -1,3 +1,4 @@
+import { resolveToCwd, textParts } from "@deathbeam/pi-shared";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
     createReadToolDefinition,
@@ -20,10 +21,10 @@ import {
     HASH_LENGTH,
     formatHashlineRegion,
     sanitizeOutput,
+    splitTrailingNotices,
     splitVisibleLines,
     stripHashlinePrefixes,
 } from "./hashline";
-import { resolveToCwd } from "./path-utils";
 import { loadPrompt, loadPromptGuidelines } from "./prompt-loader";
 import { throwIfAborted } from "./runtime";
 import { resolveMutationTargetPath } from "./fs-write";
@@ -87,9 +88,7 @@ function formatHashlineReadPreview(
     const candidateEnd = Math.min(requestedEnd, startLine + DEFAULT_MAX_LINES - 1);
     let capReason: "lines" | "bytes" | undefined = candidateEnd < requestedEnd ? "lines" : undefined;
     const lineNumberWidth = String(candidateEnd).length;
-    const prefixBytes = options.raw
-        ? 0
-        : Buffer.byteLength(String(candidateEnd).padStart(lineNumberWidth, " ")) + HASH_LENGTH + 2;
+    const prefixBytes = options.raw ? 0 : lineNumberWidth + HASH_LENGTH + 2;
     let endLine = startLine - 1;
     let outputBytes = 0;
     for (let lineNum = startLine; lineNum <= candidateEnd; lineNum++) {
@@ -164,9 +163,8 @@ function getRenderText(result: unknown, showImages: boolean): string {
     const content =
         (result as { content?: Array<{ type: string; text?: string; data?: string; mimeType?: string }> })?.content ??
         [];
-    const text = content
-        .filter((entry) => entry.type === "text")
-        .map((entry) => sanitizeOutput(entry.text ?? "").replace(/\r/g, ""))
+    const text = textParts(content)
+        .map((entry) => sanitizeOutput(entry.replace(/\r/g, "")))
         .join("\n");
     const images = content.filter((entry) => entry.type === "image");
     if (images.length === 0 || (getCapabilities().images && showImages)) {
@@ -335,10 +333,7 @@ export function registerReadTool(pi: ExtensionAPI): void {
                 return text;
             }
             const lines = output.split("\n");
-            while (lines.at(-1) === "") lines.pop();
-            const noticeCount = Math.min(details?.noticeCount ?? 0, lines.length);
-            const notices = noticeCount ? lines.splice(-noticeCount) : [];
-            if (noticeCount && lines.at(-1) === "") lines.pop();
+            const notices = splitTrailingNotices(lines, details?.noticeCount ?? 0);
             const styledNotices = notices.map((notice, index) => {
                 const continuation = index === 0 && details?.nextOffset !== undefined;
                 return theme.fg(continuation && !details?.truncation?.truncated ? "muted" : "warning", notice);

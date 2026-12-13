@@ -22,7 +22,7 @@ import {
     visibleWidth,
     wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { hardBreaks, textParts } from "@deathbeam/pi-shared";
+import { hardBreaks, STATUS_STYLE, textParts } from "@deathbeam/pi-shared";
 import { type ChildMessage, sessionMessages } from "./child.ts";
 import {
     elapsedMs,
@@ -31,7 +31,6 @@ import {
     formatTools,
     jobIdentity,
     resultPreview,
-    STATUS_COLORS,
     statusText,
     tally,
     toolCallDetail,
@@ -414,7 +413,9 @@ export function registerInspector(
                             theme.fg("borderMuted", "─".repeat(Math.max(0, width))),
                             ...shown,
                             ...Array(Math.max(0, height - shown.length)).fill(""),
-                            ...(job.detail ? [truncateToWidth(theme.fg(STATUS_COLORS.failed, job.detail), width)] : []),
+                            ...(job.detail
+                                ? [truncateToWidth(theme.fg(STATUS_STYLE.failed.color, job.detail), width)]
+                                : []),
                             `${truncateToWidth(usage, Math.max(0, width - visibleWidth(counterText) - 2), "…")}  ${theme.fg("dim", counterText)}`,
                         ]
                             .slice(0, bodyHeight())
@@ -449,7 +450,7 @@ export function registerInspector(
                             const title = truncateToWidth(
                                 `${theme.fg(focus === "list" ? "accent" : "muted", focus === "list" ? "[Jobs]" : "Jobs")}  ` +
                                     `${theme.fg(focus === "history" ? "accent" : "muted", focus === "history" ? "[Activity]" : "Activity")}` +
-                                    theme.fg("dim", ` · ${tally(store.live().length, items)}`),
+                                    theme.fg("dim", ` · ${tally(items)}`),
                                 width,
                                 "…",
                                 true,

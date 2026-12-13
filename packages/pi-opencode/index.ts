@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
-import { catalogRefresh } from "@deathbeam/pi-shared";
+import { catalogRefresh, fetchModelList, payloadHook, perSession } from "@deathbeam/pi-shared";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 type FreeModel = { provider: string; id: string; api: string; cost: { input: number; output: number } };
@@ -102,16 +102,10 @@ async function fetchUnknownModels(
     signal: AbortSignal,
     builtin: readonly Model<Api>[],
 ): Promise<Model<Api>[]> {
-    const response = await fetch(MODELS_URL, {
-        headers: key ? { Authorization: `Bearer ${key}` } : {},
-        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-    });
-    if (!response.ok) throw new Error(`OpenCode model list: HTTP ${response.status}`);
-    const payload = (await response.json()) as { data?: ModelEntry[] };
-    if (!Array.isArray(payload.data)) throw new Error("OpenCode model list has no data array");
+    const entries = await fetchModelList<ModelEntry>(MODELS_URL, "OpenCode model list", { apiKey: key, signal });
     const known = new Set(builtin.map((model) => model.id));
     const models: Model<Api>[] = [];
-    for (const entry of payload.data) {
+    for (const entry of entries) {
         const api = PROTOCOL_APIS[entry.recommended_api ?? ""];
         const baseUrl = builtin.find((model) => model.api === api)?.baseUrl;
         const context = entry.limit?.context;
@@ -140,16 +134,7 @@ async function fetchUnknownModels(
 
 export default function (pi: ExtensionAPI): void {
     // Zen keeps one free-lane session per pi session and one request id per call.
-    const sessions = new Map<string, string>();
-    const session = (piSession: string | undefined): string => {
-        const key = piSession ?? "";
-        let id = sessions.get(key);
-        if (!id) {
-            id = `ses_${generatedId(true)}`;
-            sessions.set(key, id);
-        }
-        return id;
-    };
+    const session = perSession(() => `ses_${generatedId(true)}`);
 
     // A provider override sees the member model; the `before_provider_*` hooks only see the combo.
     pi.registerProvider("opencode", {
@@ -163,10 +148,7 @@ export default function (pi: ExtensionAPI): void {
             return stream.streamSimple(model, context, {
                 ...options,
                 headers: openCodeHeaders(options?.headers, id),
-                onPayload: async (payload, requestModel) => {
-                    const next = (await options?.onPayload?.(payload, requestModel)) ?? payload;
-                    return withGateTools(next);
-                },
+                onPayload: payloadHook(options, withGateTools),
             });
         },
         // pi calls this offline first, to restore what the last fetch persisted, then with network.

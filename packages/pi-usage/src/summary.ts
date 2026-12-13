@@ -10,6 +10,7 @@ import {
     comparison,
     dailyTotals,
     dayKey,
+    emptyStats,
     percentChange,
     sumCounts,
     summarize,
@@ -103,20 +104,6 @@ const MAX_NAME_WIDTH = 30;
 const LIST_OVERHEAD = 24;
 /** Ranking blocks per row: three when the width allows, then two, then one. */
 const MAX_LISTS_PER_ROW = 3;
-
-function emptyStats(): Stats {
-    return {
-        cost: 0,
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        aborts: 0,
-        apiErrors: 0,
-        toolErrors: 0,
-        tools: {},
-    };
-}
 
 function trends(records: UsageRecord[], now: number): Trends {
     const compare = comparison(records, now);

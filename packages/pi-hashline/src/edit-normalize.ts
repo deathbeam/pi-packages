@@ -1,12 +1,14 @@
+import { dropNullOptionals } from "@deathbeam/pi-shared";
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
- * Parse JSON-string edits, then reject null "lines" payloads: Value.Convert
- * turns null into ["null"], which passes validation and would write the
- * literal text "null" into the file. Null pos/end need no handling: Pi's
- * normalizeOptionalNulls deletes them now that the item schema is flat.
+ * Parse JSON-string edits and drop string "null" pos/end: pi drops actual
+ * null but passes "null" through for string optionals. Then reject null
+ * "lines" payloads: Value.Convert turns null into ["null"], which passes
+ * validation and would write the literal text "null" into the file.
  */
 function coerceEditsArray(edits: unknown): unknown {
     let parsed: unknown = edits;
@@ -22,7 +24,9 @@ function coerceEditsArray(edits: unknown): unknown {
     }
     if (Array.isArray(parsed)) {
         for (const [index, edit] of parsed.entries()) {
-            if (isRecord(edit) && edit.lines === null) {
+            if (!isRecord(edit)) continue;
+            dropNullOptionals(edit, ["pos", "end"]);
+            if (edit.lines === null) {
                 throw new Error(
                     `Edit ${index}: "lines" is null. "lines" is required content; provide an array of lines.`,
                 );

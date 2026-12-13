@@ -2,14 +2,22 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { Type } from "typebox";
-import { argText, callRenderer, capLines, cappedRows, moreLines, resultText } from "@deathbeam/pi-shared";
+import {
+    argText,
+    callRenderer,
+    capLines,
+    cappedRows,
+    COLLAPSED_LINES,
+    dropNullOptionals,
+    moreLines,
+    resultText,
+} from "@deathbeam/pi-shared";
 import type { ExtensionAPI, ExtensionContext, Skill, Theme } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, renderDiff } from "@earendil-works/pi-coding-agent";
 import { Box, Container, Spacer, Text, TruncatedText } from "@earendil-works/pi-tui";
 import {
     appendOutput,
     capDiff,
-    COLLAPSED_OUTPUT_LINES,
     type DelegateDetails,
     type DelegateReport,
     elapsedMs,
@@ -86,20 +94,9 @@ function resolveSkills(names: string[], available: Skill[]): Skill[] {
 function jobId(value: unknown): string {
     return argText(value).replace(/^job\s+/i, "");
 }
-/** Strict models inject literal "null" for optional params they omit; treat it as absent. */
-function optional<T>(value: T): T | undefined {
-    return (value as unknown) === null || value === "null" ? undefined : value;
-}
-
-/** pi coerces a bare "null" for an array param into ["null"] before execute runs; treat it as omitted. */
-function stringList(value: unknown): string[] {
-    if (!Array.isArray(value)) return [];
-    return value.length === 1 && value[0] === "null" ? [] : (value as string[]);
-}
-
 /** Status icon, identity, and the muted detail line: the row the widget and delegate_list both show. */
 function jobRow(theme: Theme, job: InspectJob, now: number): string {
-    return `${statusText(theme, job.status)} ${jobIdentity(theme, job)} ${theme.fg("muted", `${jobLine(job, elapsedMs(job, now))}${idleSegment(job, now)}`)}`;
+    return resultHeader(theme, job, `${jobLine(job, elapsedMs(job, now))}${idleSegment(job, now)}`, job.status);
 }
 
 export default function (pi: ExtensionAPI) {
@@ -124,6 +121,15 @@ export default function (pi: ExtensionAPI) {
             `Delegate model alias "${alias}" from ${source} is not set in delegate.models, so it uses the session model.`,
             "warning",
         );
+    }
+
+    /** Resolves a requested model or alias, warning once about an unset alias. */
+    function requestModel(request: string | undefined, ctx: ExtensionContext, source: string) {
+        const models = configFor(pi.getSettings()).models;
+        const { model, thinking, explicit } = resolveModel(request, models, ctx);
+        warnAlias(unresolvedAlias(request, models), source, ctx);
+        if (!model) throw new Error(`No model found for "${request}".`);
+        return { model, thinking, explicit };
     }
 
     /** Waits for a cancelled child to exit; a child that never closes must not block its successor forever. */
@@ -152,7 +158,7 @@ export default function (pi: ExtensionAPI) {
     }
 
     /** The job-id tools all identify the job the same way. */
-    function idCall(toolName: string, payload: (args: any) => string = () => "") {
+    function idCall(toolName: string, payload?: (args: any) => string) {
         return callRenderer(toolName, (args, theme) => jobTarget(args?.id, theme), payload);
     }
 
@@ -186,6 +192,7 @@ export default function (pi: ExtensionAPI) {
     }
 
     /** One job at a time per clone: a shared clone is a shared working directory. */
+    // shortcut: same-batch launches into one clone can both pass this check and race; guard again next to spawn if it ever bites.
     async function requireIdleClone(isolation: IsolationState) {
         const busy = store.live().find((job) => job.isolation?.clone === isolation.clone);
         if (busy)
@@ -224,7 +231,7 @@ export default function (pi: ExtensionAPI) {
         const theme = ctx.ui.theme;
         const now = Date.now();
         const { shown, hidden } = widgetJobs(jobs);
-        const counts = tally(jobs.length, store.all(), now);
+        const counts = tally(store.all(), now);
         const lines = [`${statusText(theme, "running")} ${theme.fg("muted", counts)}`];
         for (const job of shown) {
             lines.push(jobRow(theme, job, now));
@@ -368,14 +375,11 @@ export default function (pi: ExtensionAPI) {
         const entrypoint = process.argv[1];
         if (!entrypoint) throw new Error("Pi CLI entrypoint missing; start Pi from its CLI to delegate.");
         const requested = fields.model ?? agent.model;
-        const models = configFor(pi.getSettings()).models;
-        const { model, thinking } = resolveModel(requested, models, ctx);
-        warnAlias(
-            unresolvedAlias(requested, models),
-            fields.model ? "the delegate request" : `the ${agent.name} agent`,
+        const { model, thinking } = requestModel(
+            requested,
             ctx,
+            fields.model ? "the delegate request" : `the ${agent.name} agent`,
         );
-        if (!model) throw new Error(`No model found for "${requested}".`);
         const active = pi.getActiveTools();
         // A revived job runs with exactly the tools it started with.
         const base = prior?.tools?.length ? prior.tools : agent.tools?.length ? agent.tools : active;
@@ -458,7 +462,6 @@ export default function (pi: ExtensionAPI) {
             throw new Error(`Delegate job "${id}" is already running; wait for it or cancel it first.`);
         const child = spawn(process.execPath, [entrypoint, "--mode", "rpc", ...args], {
             cwd,
-            shell: false,
             stdio: "pipe",
         });
         store.launch(job);
@@ -519,10 +522,7 @@ export default function (pi: ExtensionAPI) {
     /** Swaps a running child's model over the RPC; the child confirms or rejects it, and never restarts. */
     async function swapModel(job: DelegateJob, request: string, ctx: ExtensionContext) {
         if (!job.swapModel) throw new Error(`Delegate job "${job.id}" cannot switch models.`);
-        const models = configFor(pi.getSettings()).models;
-        const { model, explicit: level } = resolveModel(request, models, ctx);
-        warnAlias(unresolvedAlias(request, models), "the delegate_steer request", ctx);
-        if (!model) throw new Error(`No model found for "${request}".`);
+        const { model, explicit: level } = requestModel(request, ctx, "the delegate_steer request");
         const [provider, ...rest] = model.split("/");
         if (!rest.length) throw new Error(`Model "${model}" has no provider prefix.`);
         // Only an explicit :thinking suffix, on the request or its alias, changes the level; an inherited one must not silently reset it.
@@ -708,11 +708,12 @@ export default function (pi: ExtensionAPI) {
         async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
             const { agent: agentName, description, task } = rawParams;
             if (!agentName || !description || !task) throw new Error("agent, description and task are required.");
-            const model = optional(rawParams.model);
-            const isolated = optional(rawParams.isolated);
-            const cloneId = jobId(optional(rawParams.clone));
-            const skills = stringList(optional(rawParams.skills));
-            const tools = stringList(optional(rawParams.tools));
+            dropNullOptionals(rawParams, ["model", "isolated", "clone", "skills", "tools"]);
+            const model = rawParams.model;
+            const isolated = rawParams.isolated;
+            const cloneId = jobId(rawParams.clone);
+            const skills = rawParams.skills ?? [];
+            const tools = rawParams.tools ?? [];
             if (cloneId && isolated === false) throw new Error("clone always runs isolated; omit isolated: false.");
             const clone = cloneId ? clonedJob(cloneId).isolation : undefined;
             const agent = agentByName(ctx.cwd, agentName, ctx.isProjectTrusted(), pi.getSettings());
@@ -779,7 +780,8 @@ export default function (pi: ExtensionAPI) {
         }),
         async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
             const id = jobId(rawParams.id);
-            const model = optional(rawParams.model);
+            dropNullOptionals(rawParams, ["model"]);
+            const model = rawParams.model;
             const running = store.liveJob(id);
             if (running) {
                 // A live job without steer would fall into the revive path and double-spawn its pinned session.
@@ -906,7 +908,7 @@ export default function (pi: ExtensionAPI) {
             const diff = details.diff?.trim() ? renderDiff(piDiff(details.diff)) : "";
             if (!diff) return new Text(header, 0, 0);
             // Collapsed shows the head like the other delegate previews; expanded shows the full colored diff.
-            const { shown, hidden } = capLines(diff.split("\n"), expanded ? Infinity : COLLAPSED_OUTPUT_LINES);
+            const { shown, hidden } = capLines(diff.split("\n"), expanded ? Infinity : COLLAPSED_LINES);
             if (hidden) shown.push(moreLines(theme, hidden, context.keyHint));
             // The truncation note is plain text: piDiff would otherwise number it as a context line.
             if (details.diffNote) shown.push(theme.fg("muted", details.diffNote));
@@ -938,7 +940,7 @@ export default function (pi: ExtensionAPI) {
                         text: `Discarded the isolated clone of delegate "${job.agent}" (job ${job.id}); nothing was applied.`,
                     },
                 ],
-                details: { id: job.id, agent: job.agent, discarded: true },
+                details: { id: job.id, agent: job.agent },
             };
         },
         renderCall: idCall("delegate_discard"),
@@ -983,7 +985,7 @@ export default function (pi: ExtensionAPI) {
             // +1 keeps the leading blank row from eating into the cap.
             return cappedRows(
                 (width) => body.render(width),
-                expanded ? Infinity : COLLAPSED_OUTPUT_LINES + 1,
+                expanded ? Infinity : COLLAPSED_LINES + 1,
                 theme,
                 context.keyHint,
             );

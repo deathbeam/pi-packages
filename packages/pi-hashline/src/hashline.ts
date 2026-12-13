@@ -6,13 +6,14 @@
 
 export type { HashlineToolEdit } from "./hashline/parse";
 export { HASH_LENGTH, computeLineHash } from "./hashline/hash";
-export { resolveEditAnchors } from "./hashline/parse";
+export { isTextReplaceKey, resolveEditAnchors } from "./hashline/parse";
 export { applyHashlineEdits, type NoopEdit } from "./hashline/apply";
 export {
     computeAffectedLineRange,
     computeChangedLineRange,
     formatHashlineRegion,
     sanitizeOutput,
+    splitTrailingNotices,
     splitVisibleLines,
     stripHashlinePrefixes,
 } from "./hashline/format";

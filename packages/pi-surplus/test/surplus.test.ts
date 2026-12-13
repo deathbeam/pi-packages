@@ -93,7 +93,7 @@ describe("pi-surplus", () => {
                 { name: "surplus", api: "openai-completions", baseUrl: BASE_URL, apiKey: "$SURPLUS_API_KEY" },
             );
             assert.equal(config.name, "Surplus");
-            assert.deepEqual(config.models, []);
+            assert.equal(config.models, undefined);
             assert.deepEqual(calls, []);
         });
     });

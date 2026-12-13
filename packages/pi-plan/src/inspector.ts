@@ -1,7 +1,6 @@
-import { rawKeyHint, getMarkdownTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
+import { rawKeyHint, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import {
     Box,
-    Markdown,
     Text,
     type Component,
     type Keybinding,
@@ -11,7 +10,7 @@ import {
     truncateToWidth,
     visibleWidth,
 } from "@earendil-works/pi-tui";
-import { hardBreaks } from "@deathbeam/pi-shared";
+import { markdownRows } from "@deathbeam/pi-shared";
 import { planSummary, statusText, taskLines } from "./format.ts";
 import {
     nextTask,
@@ -58,11 +57,7 @@ function markdown(theme: Theme, text: string, width: number): string[] {
     const key = `${width} ${text}`;
     let lines = cache.get(key);
     if (!lines) {
-        const component = new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme(), {
-            color: (t) => theme.fg("text", t),
-        });
-        // Markdown pads every row to its width; the pane pads again, so trim before composing.
-        lines = component.render(Math.max(1, width)).map((line) => line.trimEnd());
+        lines = markdownRows(text, width, (t) => theme.fg("text", t));
         while (lines.length && !lines[0]) lines.shift();
         while (lines.length && !lines.at(-1)) lines.pop();
         cache.set(key, lines);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterAll, describe, it } from "vitest";
-import { COLLAPSED_OUTPUT_LINES } from "../src/format.ts";
+import { COLLAPSED_LINES } from "@deathbeam/pi-shared";
 import { baseCtx, cleanup, keyHint, registerExtension, setSettings, tempGitRepo, themeStub } from "./helpers.ts";
 
 const { theme, colored } = themeStub();
@@ -299,7 +299,7 @@ describe("tool renderers", () => {
             for (const width of [32, 80, 120]) {
                 const rows = collapsed.render(width);
                 const plain = rows.map(stripVTControlCharacters);
-                assert.ok(rows.length <= COLLAPSED_OUTPUT_LINES + 3, `${name} preview grew past its visual line cap`);
+                assert.ok(rows.length <= COLLAPSED_LINES + 3, `${name} preview grew past its visual line cap`);
                 assert.ok(
                     rows.every((row: string) => visibleWidth(row) <= width),
                     `${name} overflowed ${width} columns`,
@@ -319,7 +319,7 @@ describe("tool renderers", () => {
             collapsed.invalidate();
             const expanded = tool.renderCall(args, theme, { expanded: true, keyHint }).render(80);
             assert.match(expanded.join("\n"), /END-OF-PAYLOAD/);
-            assert.ok(expanded.length > COLLAPSED_OUTPUT_LINES + 3);
+            assert.ok(expanded.length > COLLAPSED_LINES + 3);
             assert.ok(expanded.every((row: string) => visibleWidth(row) <= 80));
             assert.doesNotMatch(expanded.join("\n"), /more lines.*to expand/);
             const indented = "Payload:\n\n    keep indentation";

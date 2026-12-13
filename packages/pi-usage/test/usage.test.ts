@@ -293,6 +293,22 @@ describe("collectUsage", () => {
         );
     });
 
+    it("counts a record containing a raw U+2028", async () => {
+        const tree = tempDir("pi-usage-u2028-");
+        writeFileSync(
+            join(tree, "session.jsonl"),
+            [
+                sessionHeader("s1", "/tmp"),
+                // JSON.stringify leaves U+2028 literal, and readline used to split the line there.
+                messageLine("anthropic", "claude-x", daysAgo(0), messageUsage(), [{ type: "text", text: "a\u2028b" }]),
+            ].join("\n"),
+        );
+        assert.deepEqual(
+            (await collectUsage(tree)).map((record) => [record.provider, record.model, record.requests]),
+            [["anthropic", "claude-x", 1]],
+        );
+    });
+
     it("returns nothing for a directory that does not exist", async () => {
         assert.deepEqual(await collectUsage(join(tempDir("pi-usage-missing-"), "sessions")), []);
     });
@@ -875,7 +891,7 @@ describe("usage cache", () => {
         writeFileSync(
             cacheFile,
             JSON.stringify({
-                version: 6,
+                version: 7,
                 files: { [file]: { size: info.size, mtimeMs: info.mtimeMs, records: [stale] } },
             }),
         );
@@ -883,7 +899,7 @@ describe("usage cache", () => {
             (await collectUsage(sessions, undefined, cacheFile)).map((record) => record.provider),
             ["anthropic"],
         );
-        assert.equal(JSON.parse(readFileSync(cacheFile, "utf8")).version, 7);
+        assert.equal(JSON.parse(readFileSync(cacheFile, "utf8")).version, 8);
     });
 
     it("stops at the first file when aborted and leaves the cache alone", async () => {

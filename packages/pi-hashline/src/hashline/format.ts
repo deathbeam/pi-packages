@@ -5,6 +5,7 @@
  */
 
 import { computeLineHash, HASH_LENGTH, NIBBLE_STR } from "./hash";
+import { structuredPatch } from "diff";
 
 /** Matches a rendered anchor prefix, e.g. ` 12#ABC:`. */
 const ANCHOR_PREFIX_RE = new RegExp(`^(\\s*\\d+#[${NIBBLE_STR}]{${HASH_LENGTH}}:)`);
@@ -31,17 +32,22 @@ export function stripHashlinePrefixes(text: string): string {
         .join("\n");
 }
 
-/**
- * Split text into the lines the model sees in read output: the trailing
- * sentinel element produced by split("\n") on a newline-terminated file is
- * dropped.
- */
+// Drop split("\n")'s trailing sentinel on newline-terminated text.
 export function splitVisibleLines(text: string): string[] {
     if (text.length === 0) {
         return [];
     }
     const lines = text.split("\n");
     return text.endsWith("\n") ? lines.slice(0, -1) : lines;
+}
+
+/** Trim trailing blank lines, then split off the last `noticeCount` lines. */
+export function splitTrailingNotices(lines: string[], noticeCount: number): string[] {
+    while (lines.at(-1) === "") lines.pop();
+    const count = Math.min(noticeCount, lines.length);
+    const notices = count ? lines.splice(-count) : [];
+    if (count && lines.at(-1) === "") lines.pop();
+    return notices;
 }
 
 /**
@@ -81,62 +87,21 @@ export function formatHashlineRegion(fileLines: readonly string[], startLine: nu
 }
 
 /**
- * Compute first/last changed line numbers between two document versions.
- * Uses character-level diff to locate the changed span, then maps to line
- * numbers in the result document so downstream anchor chaining works.
+ * First/last changed line in `result` from jsdiff hunks with no context,
+ * clamped to its lines so a deletion at EOF points at the last surviving line.
  */
 export function computeChangedLineRange(
     original: string,
     result: string,
 ): { firstChangedLine: number; lastChangedLine: number } | null {
     if (original === result) return null;
-
-    if (original.length === 0) {
-        return {
-            firstChangedLine: 1,
-            lastChangedLine: splitVisibleLines(result).length,
-        };
-    }
-
-    if (result.startsWith(original) && original.endsWith("\n")) {
-        return {
-            firstChangedLine: splitVisibleLines(original).length + 1,
-            lastChangedLine: splitVisibleLines(result).length,
-        };
-    }
-
-    let firstDiff = 0;
-    const minLen = Math.min(original.length, result.length);
-    while (firstDiff < minLen && original[firstDiff] === result[firstDiff]) {
-        firstDiff++;
-    }
-    if (firstDiff === minLen && original.length === result.length) return null;
-
-    let lastOrig = original.length - 1;
-    let lastRes = result.length - 1;
-    while (lastOrig >= firstDiff && lastRes >= firstDiff && original[lastOrig] === result[lastRes]) {
-        lastOrig--;
-        lastRes--;
-    }
-
-    function indexToLine(charIdx: number, text: string): number {
-        let line = 1;
-        for (let i = 0; i < charIdx && i < text.length; i++) {
-            if (text[i] === "\n") line++;
-        }
-        return line;
-    }
-
-    const firstChangedLine = indexToLine(firstDiff + 1, result);
-    let lastChangedLine: number;
-    if (lastRes < firstDiff) {
-        // Pure deletion: the change is one point in the result, not the whole tail.
-        lastChangedLine = firstChangedLine;
-    } else if (firstDiff === 0 && original.length > 0 && result.endsWith(original)) {
-        lastChangedLine = firstChangedLine;
-    } else {
-        lastChangedLine = indexToLine(lastRes + 1, result);
-    }
-
-    return { firstChangedLine, lastChangedLine };
+    const hunks = structuredPatch("a", "b", original, result, "", "", { context: 0 }).hunks;
+    if (hunks.length === 0) return null;
+    const maxLine = Math.max(1, splitVisibleLines(result).length);
+    const first = hunks[0]!;
+    const last = hunks.at(-1)!;
+    return {
+        firstChangedLine: Math.min(Math.max(first.newStart, 1), maxLine),
+        lastChangedLine: Math.min(Math.max(last.newStart + Math.max(last.newLines, 1) - 1, 1), maxLine),
+    };
 }

@@ -7,7 +7,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { displayName, fitLabel, hitPct, padWidth, ratePct, shareBar, tokenCell } from "../src/format.ts";
 import { heatmap, summaryLines, summaryModel } from "../src/summary.ts";
-import { dayKey, type DailyCost, type Stats, type UsageRecord } from "../src/usage.ts";
+import { dayKey, dayWindow, type DailyCost, type Stats, type UsageRecord } from "../src/usage.ts";
 
 // getAgentDir() is read when the command runs, so the temp agent dir only has to be set before mounting.
 const agentDir = mkdtempSync(join(tmpdir(), "pi-usage-render-"));
@@ -325,6 +325,22 @@ describe("usage dashboard drill-down", () => {
         assert.ok(!text.includes("No usage"), `drill-down has rows:\n${text}`);
         assert.ok(text.includes(`Cost ${cost} ·`), "the drilled view totals the selected day");
         assert.ok(text.includes("openai"), "the drilled view lists the day's providers");
+    });
+
+    it("shifts the filtered day with [ ] after drilling day to provider to model", async () => {
+        const view = mount(sessionDir, 80, KEYS);
+        await loaded(view);
+        view.handleInput("\t"); // the Day view
+        const day = firstRow(view.render(100)).match(/^\d{4}-\d{2}-\d{2}/)![0];
+        view.handleInput("\r"); // drill into Provider, keeping the day filter
+        assert.equal(activeTab(view.render(100)), "Provider");
+        view.handleInput("\r"); // drill into Model, so the day filter is no longer the last one
+        assert.equal(activeTab(view.render(100)), "Model");
+        const previous = dayKey(dayWindow(day, -1).since);
+        view.handleInput("[");
+        assert.ok(view.render(100)[0]!.includes(previous), view.render(100)[0]);
+        view.handleInput("]");
+        assert.ok(view.render(100)[0]!.includes(day), view.render(100)[0]);
     });
 
     it("keeps rows when drilling from every table view", async () => {

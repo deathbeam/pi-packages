@@ -4,10 +4,8 @@
  * is cold, so a live cached prefix never changes under the provider.
  */
 
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { resolveToCwd } from "@deathbeam/pi-shared";
 import type { Gain } from "./gain.ts";
 
 type Candidate = {
@@ -29,20 +27,6 @@ const FILE_TOOLS = new Set(["read", "edit", "write"]);
 
 // The command stays visible in the tool call, so the placeholder need not repeat it.
 const BASH_PLACEHOLDER = "[superseded: this exact command was run again later]";
-
-function resolveToCwd(filePath: string, cwd: string): string {
-    const normalized = filePath.replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " ").replace(/^@/, "");
-    let path = normalized;
-    if (normalized.startsWith("file://")) {
-        try {
-            path = fileURLToPath(normalized);
-        } catch {
-            // Not a valid file URL: treat it as a plain path.
-        }
-    }
-    const expanded = path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
-    return resolve(cwd, expanded);
-}
 
 export function placeholder(path: string): string {
     return `[superseded: ${path} changed or was re-read later; read again if needed]`;

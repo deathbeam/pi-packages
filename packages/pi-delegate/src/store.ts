@@ -174,7 +174,6 @@ export function createJobStore(append: (customType: string, data: InspectJob) =>
             listeners.add(listener);
             return () => listeners.delete(listener);
         },
-        notify,
     };
 }
 

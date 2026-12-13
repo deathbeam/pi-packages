@@ -2,7 +2,15 @@ import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cappedRows, formatCost, formatTokens, markdownRows, textParts } from "@deathbeam/pi-shared";
+import {
+    cappedRows,
+    COLLAPSED_LINES,
+    formatCost,
+    formatTokens,
+    markdownRows,
+    STATUS_STYLE,
+    textParts,
+} from "@deathbeam/pi-shared";
 import {
     calculateContextTokens,
     DEFAULT_MAX_BYTES,
@@ -14,7 +22,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { type Component, Container, Text } from "@earendil-works/pi-tui";
 import type { IsolationState } from "./isolation.ts";
-import type { DelegateJob, InspectJob, JobStatus } from "./store.ts";
+import type { DelegateJob, JobStatus } from "./store.ts";
 
 type UsageInfo = {
     contextTokens?: number;
@@ -56,27 +64,12 @@ export type JobUsage = {
     contextTokens?: number;
 };
 
-/** Mirrors pi-plan's STATUS glyphs (packages/pi-plan/src/format.ts); edit both together. */
-const STATUS_ICONS = {
-    running: "◐",
-    done: "✓",
-    failed: "✗",
-    cancelled: "✗",
-    interrupted: "⏸",
-} as const satisfies Record<JobStatus, string>;
-export const STATUS_COLORS = {
-    running: "warning",
-    done: "success",
-    failed: "error",
-    cancelled: "muted",
-    interrupted: "warning",
-} as const satisfies Record<JobStatus, string>;
 /** Each job takes up to 3 rows (job, tool call, tool result); older ones collapse into a footer. */
 const WIDGET_MAX_JOBS = 5;
-export const COLLAPSED_OUTPUT_LINES = 10;
 
 export function statusText(theme: Theme, status: JobStatus): string {
-    return theme.fg(STATUS_COLORS[status], STATUS_ICONS[status]);
+    const style = STATUS_STYLE[status];
+    return theme.fg(style.color, style.glyph);
 }
 
 /** Derives the mark from a job: an isolation with no clone left, or a still-running one, is not pending. */
@@ -177,8 +170,9 @@ export function elapsedMs(job: { startedAt: number; endedAt?: number }, now = Da
     return (job.endedAt ?? now) - job.startedAt;
 }
 
-export function tally(running: number, all: { startedAt: number; endedAt?: number }[], now = Date.now()): string {
+export function tally(all: { startedAt: number; endedAt?: number; status: JobStatus }[], now = Date.now()): string {
     const total = all.reduce((sum, job) => sum + elapsedMs(job, now), 0);
+    const running = all.filter((job) => job.status === "running").length;
     return `${running} running · ${all.length} total · ${formatDuration(total)}`;
 }
 
@@ -258,14 +252,14 @@ export function capDiff(text: string): { diff: string; note?: string } {
     return note ? { diff, note } : { diff };
 }
 
-export function resultPreview(result: unknown, maxChars = 120): string | undefined {
+export function resultPreview(result: unknown): string | undefined {
     const text = textParts((result as { content?: unknown })?.content).join("\n");
     const line = text
         .split("\n")
         .find((candidate) => candidate.trim())
         ?.trim();
     if (!line) return undefined;
-    return line.length > maxChars ? `${line.slice(0, maxChars - 1)}…` : line;
+    return line.length > 120 ? `${line.slice(0, 119)}…` : line;
 }
 
 /** Shared so failed reports and thrown errors phrase the revive hint identically. */
@@ -373,7 +367,7 @@ export function appendOutput(
     keyHint: KeybindingHints["keyHint"],
 ): void {
     container.addChild(
-        cappedRows((width) => markdownRows(body, width), expanded ? Infinity : COLLAPSED_OUTPUT_LINES, theme, keyHint),
+        cappedRows((width) => markdownRows(body, width), expanded ? Infinity : COLLAPSED_LINES, theme, keyHint),
     );
 }
 

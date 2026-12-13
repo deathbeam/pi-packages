@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { Readable } from "node:stream";
-import { afterAll, afterEach, describe, it } from "vitest";
+import { afterAll, afterEach, describe, it, vi } from "vitest";
 import { archiveCtx, deny, projB, removeArchive, root, search } from "./helpers.ts";
 
 afterAll(removeArchive);
@@ -9,10 +8,27 @@ afterAll(removeArchive);
 // fs stubs replace overloaded signatures, so patch through a loose alias.
 const promises = fs.promises as any;
 const realFs = { readdir: promises.readdir, stat: promises.stat, createReadStream: fs.createReadStream };
+// jsonlLines binds createReadStream by name, so an fs stub cannot fail its reads; fail the generator instead.
+const readFailure = vi.hoisted(() => ({ mode: "off" as string }));
+vi.mock("@deathbeam/pi-shared", async (importOriginal) => {
+    const actual: any = await importOriginal();
+    return {
+        ...actual,
+        jsonlLines: async function* (file: string, options?: any) {
+            if (readFailure.mode === "throw") throw new Error("read failed");
+            if (readFailure.mode === "yieldThrow") {
+                yield '{"type":"message","message":{"role":"user","content":"x"}}';
+                throw new Error("read failed");
+            }
+            yield* actual.jsonlLines(file, options);
+        },
+    };
+});
 afterEach(() => {
     promises.readdir = realFs.readdir;
     promises.stat = realFs.stat;
     fs.createReadStream = realFs.createReadStream;
+    readFailure.mode = "off";
 });
 
 describe("archive access errors", () => {
@@ -36,13 +52,7 @@ describe("archive access errors", () => {
     });
 
     it("reports how many discovered files were actually scanned", async () => {
-        fs.createReadStream = (() =>
-            Readable.from(
-                (async function* () {
-                    yield '{"type":"message","message":{"role":"user","content":"x"}}\n';
-                    throw new Error("read failed");
-                })(),
-            )) as any;
+        readFailure.mode = "yieldThrow";
         const partial = await search({ query: "jwt" });
         assert.equal(partial.details.truncated, true);
         assert.ok(partial.details.filesTotal > partial.details.filesScanned);
@@ -81,12 +91,7 @@ describe("file stat errors", () => {
 
 describe("read errors", () => {
     it("reports an incomplete scan rather than a definitive miss", async () => {
-        fs.createReadStream = (() =>
-            Readable.from(
-                (async function* () {
-                    throw new Error("read failed");
-                })(),
-            )) as any;
+        readFailure.mode = "throw";
         const failed = await search({ query: "missing", session: "projA" });
         assert.match(failed.text, /No matches for "missing"/);
         assert.match(failed.text, /Search incomplete/);

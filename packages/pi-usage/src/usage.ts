@@ -1,10 +1,9 @@
 /** Usage aggregation over Pi's persisted session JSONL files. */
 
 import { randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
 import { readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { createInterface } from "node:readline";
 import { basename, dirname, join } from "node:path";
+import { jsonlLines } from "@deathbeam/pi-shared";
 
 export type UsageRecord = {
     provider: string;
@@ -75,9 +74,9 @@ export type TimeWindow = { since: number; until: number };
 type Tally = { stats: Stats; requests: number; models?: Map<string, Tally> };
 
 /** Bump whenever a record field changes: cached records of another version are re-parsed. */
-const CACHE_VERSION = 7;
+const CACHE_VERSION = 8;
 
-function emptyStats(): Stats {
+export function emptyStats(): Stats {
     return {
         cost: 0,
         input: 0,
@@ -224,8 +223,7 @@ async function parseFile(file: string): Promise<UsageRecord[]> {
     let sessionId = "";
     // A tool result carries no model of its own; it counts against the last assistant message's record.
     let current: UsageRecord | undefined;
-    const lines = createInterface({ input: createReadStream(file, "utf8"), crlfDelay: Infinity });
-    for await (const line of lines) {
+    for await (const line of jsonlLines(file, { maxLineBytes: Infinity })) {
         // Cheap prefilter: escaped JSON inside tool results never matches this literal.
         const isUsage =
             line.includes('"role":"assistant"') ||

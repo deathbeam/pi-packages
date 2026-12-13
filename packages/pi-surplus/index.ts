@@ -1,4 +1,4 @@
-import { catalogRefresh } from "@deathbeam/pi-shared";
+import { catalogRefresh, fetchModelList, OPENAI_COMPAT, providerPersist } from "@deathbeam/pi-shared";
 import type { ExtensionAPI, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 
 type CatalogEntry = {
@@ -60,28 +60,19 @@ function toPiModel(entry: CatalogEntry): ProviderModelConfig | undefined {
         contextWindow: limit(entry.top_provider?.context_length ?? entry.context_length, 128000),
         maxTokens: limit(entry.top_provider?.max_completion_tokens, 16384),
         compat: {
-            supportsStore: false,
-            supportsDeveloperRole: false,
+            ...OPENAI_COMPAT,
             supportsReasoningEffort: strings(entry.supported_parameters).includes("reasoning_effort"),
-            supportsUsageInStreaming: true,
-            supportsStrictMode: false,
-            maxTokensField: "max_tokens",
         },
     };
 }
 
 // The catalog is public; a key is sent only when one is known.
 async function fetchCatalog(apiKey: string | undefined, signal: AbortSignal): Promise<ProviderModelConfig[]> {
-    const response = await fetch(`${BASE_URL}/models`, {
-        headers: { Accept: "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
+    const entries = await fetchModelList<CatalogEntry>(`${BASE_URL}/models`, "Surplus model catalog", {
+        apiKey,
         signal,
     });
-    if (!response.ok) {
-        throw new Error(`Surplus model catalog failed: ${response.status} ${await response.text()}`);
-    }
-    const payload = (await response.json()) as { data?: CatalogEntry[] };
-    if (!Array.isArray(payload.data)) throw new Error("Surplus model catalog has no data array");
-    return payload.data.map(toPiModel).filter((model): model is ProviderModelConfig => model !== undefined);
+    return entries.map(toPiModel).filter((model): model is ProviderModelConfig => model !== undefined);
 }
 
 // pi refreshes the catalog itself right after startup, through refreshModels below.
@@ -93,17 +84,10 @@ export default function (pi: ExtensionAPI) {
         baseUrl: BASE_URL,
         apiKey: "$SURPLUS_API_KEY",
         api: API,
-        models: registry,
         refreshModels: catalogRefresh<ProviderModelConfig>({
             fallback: () => registry,
             fetch: async (apiKey, signal) => (registry = await fetchCatalog(apiKey, signal)),
-            persist: (models) =>
-                models.map((model) => ({
-                    ...model,
-                    provider: "surplus",
-                    api: model.api ?? API,
-                    baseUrl: model.baseUrl ?? BASE_URL,
-                })),
+            persist: providerPersist("surplus", API, BASE_URL),
         }),
     });
 }

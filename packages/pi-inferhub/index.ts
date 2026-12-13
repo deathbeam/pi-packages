@@ -1,4 +1,4 @@
-import { catalogRefresh } from "@deathbeam/pi-shared";
+import { catalogRefresh, fetchModelList, OPENAI_COMPAT, providerPersist } from "@deathbeam/pi-shared";
 import type { ThinkingLevel, ThinkingLevelMap } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 
@@ -39,12 +39,8 @@ const PI_THINKING_LEVELS = [
 ] as const satisfies readonly ThinkingLevel[];
 
 const COMPAT = {
-    supportsStore: false,
-    supportsDeveloperRole: false,
+    ...OPENAI_COMPAT,
     supportsReasoningEffort: true,
-    supportsUsageInStreaming: true,
-    supportsStrictMode: false,
-    maxTokensField: "max_tokens",
 } as const;
 
 function thinkingLevelMap(advertised: string[]): ThinkingLevelMap {
@@ -167,7 +163,7 @@ function buildComboModels(entries: CatalogEntry[], combos: ComboEntry[]): Provid
 async function fetchCombos(apiKey: string, signal: AbortSignal): Promise<ComboEntry[]> {
     const response = await fetch(`${MANAGEMENT_URL}/combos`, {
         headers: { Accept: "application/json", Authorization: `Bearer ${apiKey}` },
-        signal,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     });
     if (!response.ok) return [];
     const payload: unknown = await response.json();
@@ -175,20 +171,12 @@ async function fetchCombos(apiKey: string, signal: AbortSignal): Promise<ComboEn
 }
 
 async function fetchCatalog(apiKey: string, signal: AbortSignal): Promise<ProviderModelConfig[]> {
-    const [response, combos] = await Promise.all([
-        fetch(`${BASE_URL}/models`, {
-            headers: { Accept: "application/json", Authorization: `Bearer ${apiKey}` },
-            signal,
-        }),
+    const [entries, combos] = await Promise.all([
+        fetchModelList<CatalogEntry>(`${BASE_URL}/models`, "InferHub model catalog", { apiKey, signal }),
         // Combos are a bonus: the management API can rate-limit or fail without costing us the catalog.
         fetchCombos(apiKey, signal).catch(() => []),
     ]);
-    if (!response.ok) {
-        throw new Error(`InferHub model catalog failed: ${response.status} ${await response.text()}`);
-    }
-    const payload = (await response.json()) as { data?: CatalogEntry[] };
-    if (!Array.isArray(payload.data)) throw new Error("InferHub model catalog has no data array");
-    return [...buildModels(payload.data), ...buildComboModels(payload.data, combos)];
+    return [...buildModels(entries), ...buildComboModels(entries, combos)];
 }
 
 // pi refreshes the catalog itself right after startup, through refreshModels below.
@@ -200,18 +188,11 @@ export default function (pi: ExtensionAPI) {
         baseUrl: BASE_URL,
         apiKey: "$INFERHUB_API_KEY",
         api: API,
-        models: registry,
         refreshModels: catalogRefresh<ProviderModelConfig>({
             fallback: () => registry,
             // No api key yet: skip the refresh instead of publishing an empty catalog.
             fetch: async (apiKey, signal) => (apiKey ? (registry = await fetchCatalog(apiKey, signal)) : undefined),
-            persist: (models) =>
-                models.map((model) => ({
-                    ...model,
-                    provider: "inferhub",
-                    api: model.api ?? API,
-                    baseUrl: model.baseUrl ?? BASE_URL,
-                })),
+            persist: providerPersist("inferhub", API, BASE_URL),
         }),
     });
 }

@@ -1,7 +1,6 @@
 import type { Api, ImageContent, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Container, Spacer, TruncatedText } from "@earendil-works/pi-tui";
-import { cappedRows, dropNullOptionals, markdownRows } from "@deathbeam/pi-shared";
+import { callRenderer, dropNullOptionals } from "@deathbeam/pi-shared";
 import { Type } from "typebox";
 import { checkOutputPath, saveMedia, splitModel, writeMedia, type GeneratedMedia } from "./src/generate.ts";
 import { generateImages, imageKey, readInputImage } from "./src/images.ts";
@@ -13,9 +12,6 @@ export type MediaSettings = {
     generateSpeech?: string;
     outputDir?: string;
 };
-
-const COLLAPSED_LINES = 10;
-const OMITTED_NOTE = "[Current model does not support images. The image will be omitted from this request.]";
 
 const VISION_PROMPT = [
     "You are the eyes of a coding agent that cannot see this image.",
@@ -193,10 +189,6 @@ export default function (pi: ExtensionAPI) {
                             );
                             return { type: "text", text: `[Image description: ${description}]` };
                         }
-                        if (typed.type === "text" && typeof typed.text === "string") {
-                            const text = typed.text.replaceAll(OMITTED_NOTE, "").trim();
-                            return text ? { type: "text", text } : null;
-                        }
                         return block;
                     }),
                 );
@@ -308,27 +300,14 @@ export default function (pi: ExtensionAPI) {
                 details: { paths },
             };
         },
-        renderCall(args, theme, context) {
-            const model = mediaSettings(pi.getSettings()).generateImage;
-            const prompt = String(args?.prompt ?? "").trim();
-            const container = new Container();
-            container.addChild(
-                new TruncatedText(
-                    `${theme.fg("toolTitle", theme.bold("image_generate"))}${model ? ` ${theme.fg("muted", model)}` : ""}`,
-                ),
-            );
-            if (!prompt) return container;
-            container.addChild(new Spacer(1));
-            container.addChild(
-                cappedRows(
-                    (width) => markdownRows(prompt, width),
-                    context.expanded ? Infinity : COLLAPSED_LINES,
-                    theme,
-                    context.keyHint,
-                ),
-            );
-            return container;
-        },
+        renderCall: callRenderer(
+            "image_generate",
+            (_args, theme) => {
+                const model = mediaSettings(pi.getSettings()).generateImage;
+                return model ? theme.fg("muted", model) : "";
+            },
+            (args) => String(args?.prompt ?? "").trim(),
+        ),
     });
 
     pi.registerTool({

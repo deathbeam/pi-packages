@@ -168,10 +168,10 @@ const catalog = {
 };
 
 /** Replaces `fetch` with one that answers `status` + `body` and records the calls. */
-function stubFetch(status: number, body: unknown): { url: string; authorization: string }[] {
-    const calls: { url: string; authorization: string }[] = [];
+function stubFetch(status: number, body: unknown): { url: string; authorization: string | null }[] {
+    const calls: { url: string; authorization: string | null }[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-        calls.push({ url: String(input), authorization: new Headers(init?.headers).get("authorization") ?? "" });
+        calls.push({ url: String(input), authorization: new Headers(init?.headers).get("authorization") });
         return new Response(JSON.stringify(body), { status });
     }) as FetchFunction;
     return calls;
@@ -251,12 +251,40 @@ describe("model discovery", () => {
     it("throws when the list cannot be fetched, so pi keeps the previous models", async () => {
         stubFetch(500, {});
         const { context } = refreshContext();
-        await assert.rejects(loadExtension().refreshModels!(context), /HTTP 500/);
+        await assert.rejects(loadExtension().refreshModels!(context), /Mistral model list failed: 500/);
     });
 
     it("throws on a malformed list, so pi keeps the previous models", async () => {
         stubFetch(200, {});
         const { context } = refreshContext();
         await assert.rejects(loadExtension().refreshModels!(context), /no data array/);
+    });
+
+    it("skips cards missing an id or a context length", async () => {
+        stubFetch(200, {
+            data: [
+                { name: "No id", max_context_length: 1000, capabilities: { completion_chat: true } },
+                { id: "no-context", name: "No context", capabilities: { completion_chat: true } },
+                {
+                    id: "usable-unknown",
+                    name: "Usable",
+                    max_context_length: 2000,
+                    capabilities: { completion_chat: true },
+                },
+            ],
+        });
+        const { context } = refreshContext();
+        const models = await loadExtension().refreshModels!(context);
+        assert.deepEqual(
+            models.slice(builtin.length).map((entry) => entry.id),
+            ["usable-unknown"],
+        );
+    });
+
+    it("sends no Authorization header without a key", async () => {
+        const calls = stubFetch(200, catalog);
+        const { context } = refreshContext({ credential: undefined });
+        await loadExtension().refreshModels!(context);
+        assert.deepEqual(calls, [{ url: "https://api.mistral.ai/v1/models", authorization: null }]);
     });
 });

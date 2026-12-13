@@ -1,6 +1,22 @@
 import { getMarkdownTheme, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, Container, Markdown, Spacer, TruncatedText, truncateToWidth } from "@earendil-works/pi-tui";
 
+/** One glyph and color per status, shared by pi-delegate's jobs and pi-plan's tasks. */
+export const STATUS_STYLE = {
+    running: { glyph: "◐", color: "warning" },
+    done: { glyph: "✓", color: "success" },
+    failed: { glyph: "✗", color: "error" },
+    interrupted: { glyph: "⏸", color: "warning" },
+    cancelled: { glyph: "✗", color: "muted" },
+    pending: { glyph: "○", color: "muted" },
+    in_progress: { glyph: "◐", color: "warning" },
+    completed: { glyph: "✓", color: "success" },
+    blocked: { glyph: "✗", color: "error" },
+} as const;
+
+/** Rows a collapsed tool result shows before the expand hint. */
+export const COLLAPSED_LINES = 10;
+
 /** pi's built-in expand hint; callers place it on its own row, so it carries no leading newline. */
 export function moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints["keyHint"]): string {
     return `${theme.fg("muted", `... (${hidden} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
@@ -26,8 +42,8 @@ export function hardBreaks(text: string): string {
 }
 
 /** Markdown as trimmed rows: rendering pads every row to the width and colors it, so the padding goes. */
-export function markdownRows(text: string, width: number): string[] {
-    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme())
+export function markdownRows(text: string, width: number, color?: (text: string) => string): string[] {
+    return new Markdown(hardBreaks(text), 0, 0, getMarkdownTheme(), color ? { color } : undefined)
         .render(Math.max(1, width))
         .map((line) => line.trimEnd());
 }
@@ -88,7 +104,7 @@ export function callRenderer(
     toolName: string,
     identity: (args: any, theme: Theme) => string,
     body: (args: any, theme: Theme) => string = () => "",
-    maxLines = 10,
+    maxLines = COLLAPSED_LINES,
 ) {
     return (args: any, theme: Theme, context: { expanded: boolean; keyHint: KeybindingHints["keyHint"] }) =>
         toolLayout(

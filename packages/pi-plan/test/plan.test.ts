@@ -483,6 +483,10 @@ describe("plan_list", () => {
         for (const [file, task] of [
             ["bad-detail", { title: "a", goal: "g", detail: 5, status: "pending" }],
             ["bad-status", { title: "a", goal: "g", detail: "d", status: "paused" }],
+            [
+                "bad-notes",
+                { id: "t1", title: "a", goal: "g", detail: "d", dependsOn: [], status: "pending", notes: [5] },
+            ],
         ] as const)
             writeFileSync(
                 join(dir, `${file}.json`),
@@ -496,6 +500,7 @@ describe("plan_list", () => {
         assert.match(text(result), /\? half unreadable/);
         assert.match(text(result), /\? bad-detail unreadable/);
         assert.match(text(result), /\? bad-status unreadable/);
+        assert.match(text(result), /\? bad-notes unreadable/);
         await assert.rejects(call(setup_, "plan_get", { plan: "half" }), /No plan half/);
     });
 });

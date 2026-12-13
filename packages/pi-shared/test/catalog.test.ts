@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
-import { catalogRefresh } from "../src/catalog.ts";
+import { afterEach, describe, it } from "vitest";
+import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
+import {
+    catalogRefresh,
+    fetchModelList,
+    OPENAI_COMPAT,
+    payloadHook,
+    perSession,
+    providerPersist,
+} from "../src/catalog.ts";
 
 type Model = { id: string; provider?: string };
 
@@ -130,5 +138,157 @@ describe("catalogRefresh", () => {
 
         await publisher(ctx).then(() => order.push("returned"));
         assert.deepEqual(order, ["published", "returned"]);
+    });
+});
+
+const realFetch = globalThis.fetch;
+
+afterEach(() => {
+    globalThis.fetch = realFetch;
+});
+
+function stubFetch(response: any) {
+    const calls: { url: any; init: any }[] = [];
+    globalThis.fetch = (async (url: any, init: any) => {
+        calls.push({ url, init });
+        return response;
+    }) as any;
+    return calls;
+}
+
+describe("fetchModelList", () => {
+    const signal = () => new AbortController().signal;
+
+    it("returns the data array and sends the api key as a bearer token", async () => {
+        const calls = stubFetch({ ok: true, json: async () => ({ data: [{ id: "a" }] }) });
+
+        assert.deepEqual(
+            await fetchModelList("https://vendor/models", "Vendor catalog", {
+                apiKey: "secret",
+                signal: signal(),
+                timeoutMs: 60_000,
+            }),
+            [{ id: "a" }],
+        );
+        assert.equal(calls[0]!.url, "https://vendor/models");
+        assert.deepEqual(calls[0]!.init.headers, { Accept: "application/json", Authorization: "Bearer secret" });
+        assert.ok(calls[0]!.init.signal instanceof AbortSignal);
+        assert.equal(calls[0]!.init.signal.aborted, false);
+    });
+
+    it("omits the Authorization header without a key", async () => {
+        const calls = stubFetch({ ok: true, json: async () => ({ data: [] }) });
+
+        await fetchModelList("https://vendor/models", "Vendor catalog", { signal: signal(), timeoutMs: 60_000 });
+        assert.deepEqual(calls[0]!.init.headers, { Accept: "application/json" });
+    });
+
+    it("combines the caller's signal with the timeout", async () => {
+        const calls = stubFetch({ ok: true, json: async () => ({ data: [] }) });
+        const controller = new AbortController();
+        controller.abort();
+
+        await fetchModelList("https://vendor/models", "Vendor catalog", {
+            signal: controller.signal,
+            timeoutMs: 60_000,
+        });
+        assert.equal(calls[0]!.init.signal.aborted, true);
+    });
+
+    it("throws the status and body on a non-OK response", async () => {
+        stubFetch({ ok: false, status: 401, text: async () => "nope" });
+
+        await assert.rejects(
+            fetchModelList("https://vendor/models", "Vendor catalog", { signal: signal(), timeoutMs: 60_000 }),
+            /Vendor catalog failed: 401 nope/,
+        );
+    });
+
+    it("throws when the response has no data array", async () => {
+        stubFetch({ ok: true, json: async () => ({ data: {} }) });
+
+        await assert.rejects(
+            fetchModelList("https://vendor/models", "Vendor catalog", { signal: signal(), timeoutMs: 60_000 }),
+            /Vendor catalog has no data array/,
+        );
+    });
+});
+
+describe("providerPersist", () => {
+    it("stamps the provider and defaults api and baseUrl per model", () => {
+        type Entry = { id: string; api?: string; baseUrl?: string };
+        const persist = providerPersist<Entry>("vendor", "openai-completions", "https://vendor");
+
+        assert.deepEqual(persist([{ id: "a" }, { id: "b", api: "other", baseUrl: "https://elsewhere" }]), [
+            { id: "a", provider: "vendor", api: "openai-completions", baseUrl: "https://vendor" },
+            { id: "b", provider: "vendor", api: "other", baseUrl: "https://elsewhere" },
+        ]);
+    });
+
+    it("fits the persist slot of a ProviderModelConfig catalog", () => {
+        const persist: (models: ProviderModelConfig[]) => ProviderModelConfig[] = providerPersist(
+            "vendor",
+            "openai-completions",
+            "https://vendor",
+        );
+        assert.equal(typeof persist, "function");
+    });
+});
+
+describe("OPENAI_COMPAT", () => {
+    it("carries the shared OpenAI-compatible fields and no reasoning-effort flag", () => {
+        assert.deepEqual(OPENAI_COMPAT, {
+            supportsStore: false,
+            supportsDeveloperRole: false,
+            supportsUsageInStreaming: true,
+            supportsStrictMode: false,
+            maxTokensField: "max_tokens",
+        });
+        type ChatCompat = Extract<ProviderModelConfig, { reasoning: boolean }>["compat"];
+        const compat: ChatCompat = { ...OPENAI_COMPAT, supportsReasoningEffort: true };
+        assert.equal(compat?.supportsReasoningEffort, true);
+    });
+});
+
+describe("perSession", () => {
+    it("creates one id per key and keeps it", () => {
+        let created = 0;
+        const session = perSession(() => `id-${++created}`);
+
+        assert.equal(session("a"), "id-1");
+        assert.equal(session("a"), "id-1");
+        assert.equal(session("b"), "id-2");
+        assert.equal(session(undefined), "id-3");
+        assert.equal(session(undefined), "id-3");
+        assert.equal(created, 3);
+    });
+});
+
+describe("payloadHook", () => {
+    const transform = (payload: any) => ({ ...payload, shaped: true });
+
+    it("shapes the payload pi's hook kept when there is no hook of our own", async () => {
+        assert.deepEqual(await payloadHook(undefined, transform)({ a: 1 }, { id: "m" }), { a: 1, shaped: true });
+    });
+
+    it("keeps the original payload when pi's hook returns undefined", async () => {
+        const hook = payloadHook({ onPayload: async () => undefined }, transform);
+        assert.deepEqual(await hook({ a: 1 }, { id: "m" }), { a: 1, shaped: true });
+    });
+
+    it("shapes pi's replacement payload and passes it the model", async () => {
+        const seen: any[] = [];
+        const hook = payloadHook(
+            {
+                onPayload: async (payload: any, model: any) => {
+                    seen.push([payload, model]);
+                    return { ...payload, replaced: true };
+                },
+            },
+            transform,
+        );
+
+        assert.deepEqual(await hook({ a: 1 }, { id: "m" }), { a: 1, replaced: true, shaped: true });
+        assert.deepEqual(seen, [[{ a: 1 }, { id: "m" }]]);
     });
 });

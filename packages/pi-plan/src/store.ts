@@ -86,7 +86,9 @@ function isTask(value: unknown): value is PlanTask {
         typeof task.goal === "string" &&
         typeof task.detail === "string" &&
         Array.isArray(task.dependsOn) &&
+        task.dependsOn.every((item) => typeof item === "string") &&
         Array.isArray(task.notes) &&
+        task.notes.every((item) => typeof item === "string") &&
         STATUSES.includes(task.status)
     );
 }
@@ -101,7 +103,8 @@ function isPlan(value: unknown): value is Plan {
         typeof plan.title === "string" &&
         typeof plan.goal === "string" &&
         typeof plan.detail === "string" &&
-        Array.isArray(plan.notes)
+        Array.isArray(plan.notes) &&
+        plan.notes.every((item) => typeof item === "string")
     );
 }
 

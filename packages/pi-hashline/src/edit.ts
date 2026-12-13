@@ -1,4 +1,4 @@
-import { moreLines } from "@deathbeam/pi-shared";
+import { moreLines, resolveToCwd } from "@deathbeam/pi-shared";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { renderDiff, withFileMutationQueue, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
@@ -11,13 +11,13 @@ import { resolveMutationTargetPath, writeFileAtomically } from "./fs-write";
 import {
     applyHashlineEdits,
     computeChangedLineRange,
+    isTextReplaceKey,
     resolveEditAnchors,
     sanitizeOutput,
     type HashlineToolEdit,
     type NoopEdit,
 } from "./hashline";
 import { loadFileKindAndText } from "./file-kind";
-import { resolveToCwd } from "./path-utils";
 import { loadPrompt, loadPromptGuidelines } from "./prompt-loader";
 import { throwIfAborted } from "./runtime";
 import { buildChangedResponse, buildNoopResponse, type EditMeta, type HashlineEditToolDetails } from "./edit-response";
@@ -112,9 +112,7 @@ function assertEditRequest(request: unknown): asserts request is EditRequestPara
 
     const unknownRootKeys = Object.keys(request).filter((key) => !ROOT_KEYS.has(key));
     if (unknownRootKeys.length > 0) {
-        const isTextReplace = unknownRootKeys.some(
-            (key) => key === "oldText" || key === "newText" || key === "old_text" || key === "new_text",
-        );
+        const isTextReplace = unknownRootKeys.some(isTextReplaceKey);
         if (isTextReplace) {
             throw new Error(
                 `Edit request contains unsupported fields: ${unknownRootKeys.join(", ")}. Text-replace edits are not supported; re-read the file and use "replace", "append", or "prepend" with LINE#HASH anchors.`,
@@ -132,16 +130,13 @@ function assertEditRequest(request: unknown): asserts request is EditRequestPara
     }
 }
 
-/** Resolve, validate, apply, and describe one edit request; accessMode controls writability. */
+/** Resolve, validate, apply, and describe one edit request. */
 async function executeEditPipeline(
     params: EditRequestParams,
-    cwd: string,
-    accessMode: number,
+    absolutePath: string,
     signal?: AbortSignal,
-    resolvedPath?: string,
 ): Promise<EditPipelineResult> {
     const path = params.path;
-    const absolutePath = resolvedPath ?? resolveToCwd(path, cwd);
     const toolEdits = params.edits;
 
     if (toolEdits.length === 0) {
@@ -150,15 +145,14 @@ async function executeEditPipeline(
 
     throwIfAborted(signal);
     try {
-        await fsAccess(absolutePath, accessMode);
+        await fsAccess(absolutePath, constants.R_OK | constants.W_OK);
     } catch (error: unknown) {
         const code = (error as NodeJS.ErrnoException).code;
         if (code === "ENOENT") {
             throw new Error(`File not found: ${path}. Use the write tool to create new files.`);
         }
         if (code === "EACCES" || code === "EPERM") {
-            const accessLabel = accessMode & constants.W_OK ? "not writable" : "not readable";
-            throw new Error(`File is ${accessLabel}: ${path}`);
+            throw new Error(`File is not writable: ${path}`);
         }
         throw new Error(`Cannot access file: ${path}`);
     }
@@ -406,13 +400,7 @@ function buildEditToolDefinition(): EditToolDefinition {
                     noopEdits,
                     firstChangedLine,
                     lastChangedLine,
-                } = await executeEditPipeline(
-                    { path, edits },
-                    ctx.cwd,
-                    constants.R_OK | constants.W_OK,
-                    signal,
-                    mutationTargetPath,
-                );
+                } = await executeEditPipeline({ path, edits }, mutationTargetPath, signal);
 
                 if (originalNormalized === result) {
                     const { count, escalate } = recordNoopEdit(mutationTargetPath, appliedPayloadKey);

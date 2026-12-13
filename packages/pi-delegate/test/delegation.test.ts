@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterAll, beforeAll, describe, it, vi } from "vitest";
-import { elapsedMs } from "../src/format.ts";
 import {
     baseCtx,
     cleanup,

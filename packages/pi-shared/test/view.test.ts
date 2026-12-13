@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { describe, it } from "vitest";
-import { capLines, cappedRows, hardBreaks, markdownRows, moreLines } from "../src/view.ts";
+import {
+    capLines,
+    cappedRows,
+    COLLAPSED_LINES,
+    hardBreaks,
+    markdownRows,
+    moreLines,
+    STATUS_STYLE,
+} from "../src/view.ts";
 import { keyHint, plainTheme } from "./helpers.ts";
 
 const strip = (line: string) => stripVTControlCharacters(line);
@@ -104,6 +112,10 @@ describe("markdownRows", () => {
     it("treats a zero width as one column", () => {
         assert.equal(markdownRows("a", 0).length, 1);
     });
+
+    it("colors plain text with the given color function", () => {
+        assert.deepEqual(markdownRows("hello world", 80, (text) => `<<${text}>>`).map(strip), ["<<hello world>>"]);
+    });
 });
 describe("cappedRows", () => {
     const rows = (count: number) => Array.from({ length: count }, (_, index) => `row ${index}`);
@@ -156,5 +168,27 @@ describe("cappedRows", () => {
         component.render(80);
         component.invalidate!();
         assert.deepEqual(component.render(80), ["row 1"]);
+    });
+});
+
+describe("STATUS_STYLE", () => {
+    it("pairs every delegate job and plan task status with its glyph and color", () => {
+        assert.deepEqual(STATUS_STYLE, {
+            running: { glyph: "◐", color: "warning" },
+            done: { glyph: "✓", color: "success" },
+            failed: { glyph: "✗", color: "error" },
+            interrupted: { glyph: "⏸", color: "warning" },
+            cancelled: { glyph: "✗", color: "muted" },
+            pending: { glyph: "○", color: "muted" },
+            in_progress: { glyph: "◐", color: "warning" },
+            completed: { glyph: "✓", color: "success" },
+            blocked: { glyph: "✗", color: "error" },
+        });
+    });
+});
+
+describe("COLLAPSED_LINES", () => {
+    it("is the ten rows pi caps a collapsed tool result at", () => {
+        assert.equal(COLLAPSED_LINES, 10);
     });
 });

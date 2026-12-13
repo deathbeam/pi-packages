@@ -25,7 +25,7 @@ function expandPath(value: string, cwd: string): string {
     return resolve(cwd, value.replace(/^~(?=\/|$)/, homedir()));
 }
 
-function stringList(value: unknown): string[] {
+function commaList(value: unknown): string[] {
     const values = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
     return values
         .filter((item): item is string => typeof item === "string")
@@ -46,7 +46,7 @@ function loadAgents(dir: string): AgentFile[] {
             agents.push({
                 name: frontmatter.name,
                 description: frontmatter.description,
-                tools: stringList(frontmatter.tools),
+                tools: commaList(frontmatter.tools),
                 model: typeof frontmatter.model === "string" ? frontmatter.model : undefined,
                 isolated: typeof frontmatter.isolated === "boolean" ? frontmatter.isolated : undefined,
                 prompt: body.trim(),
@@ -81,7 +81,7 @@ function discoverAgents(cwd: string, configuredDirs: unknown, trusted: boolean):
         BUNDLED_AGENT_DIR,
         ...userAgentDirs(),
         ...(trusted ? projectAgentDirs(cwd) : []),
-        ...stringList(configuredDirs),
+        ...commaList(configuredDirs),
     ].map((dir) => expandPath(dir, cwd));
     const agents = new Map<string, AgentFile>();
     for (const dir of [...new Set(dirs)]) {
@@ -109,7 +109,7 @@ export function configFor(settings: object): DelegateConfig {
     const delegate = (settings as { delegate?: unknown }).delegate;
     const { agentDirs, models } = delegate && typeof delegate === "object" ? (delegate as Record<string, unknown>) : {};
     return {
-        agentDirs: stringList(agentDirs),
+        agentDirs: commaList(agentDirs),
         models: models && typeof models === "object" ? (models as Record<string, unknown>) : {},
     };
 }

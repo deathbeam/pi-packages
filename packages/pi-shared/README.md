@@ -25,11 +25,27 @@
 - `moreLines(theme: Theme, hidden: number, keyHint: KeybindingHints["keyHint"]): string` — pi's own `... (n more lines, to expand)` hint.
 - `capLines<T>(lines: readonly T[], maxLines: number): { shown: T[]; hidden: number }` — a preview and the count it hid.
 - `hardBreaks(text: string): string` — turns each lone newline into a markdown hard break, outside fences, list items and headings.
-- `markdownRows(text: string, width: number): string[]` — markdown rendered to trimmed rows at a width.
+- `markdownRows(text: string, width: number, color?: (text: string) => string): string[]` — markdown rendered to trimmed rows at a width; `color` styles the plain text.
 - `cappedRows(body: (width: number) => readonly string[], maxLines: number, theme: Theme, keyHint: KeybindingHints["keyHint"]): Component` — a body capped to `maxLines` rows with the expand hint under it.
-- `callRenderer(toolName: string, identity: (args, theme) => string, body?: (args, theme) => string, maxLines = 10)` — the renderCall a tool family shares: bold name and identity over the capped markdown body.
+- `callRenderer(toolName: string, identity: (args, theme) => string, body?: (args, theme) => string, maxLines = COLLAPSED_LINES)` — the renderCall a tool family shares: bold name and identity over the capped markdown body.
 - `formatSearchCall(theme: Theme, toolName: string, query: string | undefined, options: readonly (readonly [string, string | undefined])[]): string` — the call line of a search tool: name, quoted query, then ` label value` per present option.
+- `STATUS_STYLE` — one `{ glyph, color }` pair per status (`running`, `done`, `failed`, `interrupted`, `cancelled`, `pending`, `in_progress`, `completed`, `blocked`), shared by pi-delegate's jobs and pi-plan's tasks.
+- `COLLAPSED_LINES = 10` — rows a collapsed tool result shows before the expand hint; `callRenderer`'s default cap.
 
 ### Provider catalogs
 
 - `catalogRefresh<T>(options: { fallback: () => T[]; fetch: (apiKey: string | undefined, signal: AbortSignal) => Promise<T[] | undefined>; persist?: (models: T[]) => T[] }): (context: RefreshContext) => Promise<T[]>` — the `refreshModels` body a catalog provider registers: pi's persisted catalog, the fallback, then one network fetch published for the next session; a fetch that returns `undefined` (no api key yet) publishes nothing.
+- `fetchModelList<T>(url: string, label: string, options: { apiKey?: string; signal: AbortSignal; timeoutMs?: number }): Promise<T[]>` — one `{ data: [...] }` catalog page: `Accept: application/json`, an Authorization bearer only with a key, and the caller's signal combined with a timeout (15s by default). Throws `${label} failed: ${status} ${body}` on a non-OK response and `${label} has no data array` when `data` is not an array.
+- `providerPersist<T extends { api?: string; baseUrl?: string }>(providerId: string, api: string, baseUrl: string): (models: T[]) => T[]` — the `persist` mapper for `catalogRefresh`: stamps the provider on every model and defaults `api`/`baseUrl` where a model has none.
+- `OPENAI_COMPAT` — the shared OpenAI-compatible compat fields (`supportsStore: false`, `supportsDeveloperRole: false`, `supportsUsageInStreaming: true`, `supportsStrictMode: false`, `maxTokensField: "max_tokens"`); callers add their own `supportsReasoningEffort`.
+- `perSession(create: () => string): (key: string | undefined) => string` — one lazily created id per key, kept for the process.
+- `payloadHook(options: { onPayload?: (payload: any, model: any) => unknown | Promise<unknown> } | undefined, transform: (payload: any) => any): (payload: any, model: any) => Promise<any>` — an `onPayload` that runs pi's hook first, keeps its result (the original payload when it returns `undefined`), then applies `transform`.
+
+### Paths
+
+- `resolveToCwd(filePath: string, cwd: string): string` — a model-supplied path against `cwd`: unicode spaces normalise to plain spaces, one leading `@` drops, a valid `file://` URL converts (an invalid one stays a plain path), and `~` expands to the home directory.
+- `sessionRoot(sessionManager: { getSessionDir(): string }): string` — the scan root for a session manager's transcripts: the parent of the encoded-cwd session dir under pi's default layout, the session dir itself for a custom one, and `""` when there is no session dir (`--no-session`).
+
+### JSONL
+
+- `jsonlLines(file: string, options?: { maxLineBytes?: number; highWaterMark?: number; onOversized?: () => void }): AsyncGenerator<string>` — a file's LF-only lines (readline also splits literal U+2028/U+2029 inside JSON strings, so it is not used): a trailing `\r` is stripped, a final line without a newline is yielded when non-empty, and a line over `maxLineBytes` (16MiB by default; chunks are 64KiB by default) is skipped and reported through `onOversized`. Read errors reject the iteration, and breaking out of the `for await` closes the stream.

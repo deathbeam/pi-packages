@@ -1,4 +1,4 @@
-import { moreLines } from "@deathbeam/pi-shared";
+import { dropNullOptionals, moreLines, resolveToCwd, resultText } from "@deathbeam/pi-shared";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
@@ -8,8 +8,14 @@ import { createInterface } from "readline";
 import { normalizeToLF, stripBom } from "./edit-diff";
 import { resolveMutationTargetPath } from "./fs-write";
 import { loadFileKindAndText } from "./file-kind";
-import { computeLineHash, HASH_LENGTH, sanitizeOutput, splitVisibleLines, stripHashlinePrefixes } from "./hashline";
-import { resolveToCwd } from "./path-utils";
+import {
+    computeLineHash,
+    HASH_LENGTH,
+    sanitizeOutput,
+    splitTrailingNotices,
+    splitVisibleLines,
+    stripHashlinePrefixes,
+} from "./hashline";
 import { loadPrompt } from "./prompt-loader";
 import { rememberReadSnapshot } from "./read-snapshot";
 import { throwIfAborted } from "./runtime";
@@ -356,18 +362,12 @@ export function registerGrepTool(pi: ExtensionAPI): void {
                     warningLines?: number[];
                 };
             };
-            const grepText = (typed.content ?? [])
-                .filter((entry) => entry.type === "text")
-                .map((entry) => entry.text ?? "")
-                .join("\n");
+            const grepText = resultText(result);
             // Raw output has no prefixes; stripping it would eat literal
             // anchor-like file content.
             const isRawGrep = (context.args as { raw?: unknown } | undefined)?.raw === true;
             const rawLines = (isRawGrep ? grepText : stripHashlinePrefixes(grepText)).split("\n");
-            while (rawLines.at(-1) === "") rawLines.pop();
-            const noticeCount = Math.min(typed.details?.noticeCount ?? 0, rawLines.length);
-            const notices = noticeCount ? rawLines.splice(-noticeCount) : [];
-            if (noticeCount && rawLines.at(-1) === "") rawLines.pop();
+            const notices = splitTrailingNotices(rawLines, typed.details?.noticeCount ?? 0);
             const lines = rawLines.map(sanitizeOutput);
 
             const highlights = new Map<number, MatchRanges>();
@@ -410,11 +410,15 @@ export function registerGrepTool(pi: ExtensionAPI): void {
 
         async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
             // Drop "null" optionals only, so pattern "null" still searches for the text.
-            const params = Object.fromEntries(
-                Object.entries(rawParams).filter(
-                    ([key, value]) => key === "pattern" || (value !== null && value !== "null"),
-                ),
-            ) as typeof rawParams;
+            const params = dropNullOptionals(rawParams, [
+                "path",
+                "glob",
+                "ignoreCase",
+                "literal",
+                "context",
+                "limit",
+                "raw",
+            ]);
             throwIfAborted(signal);
 
             const searchPath = params.path ? resolveToCwd(params.path, ctx.cwd) : ctx.cwd;

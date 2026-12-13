@@ -119,7 +119,7 @@ describe("registration", () => {
             },
             { name: "InferHub", baseUrl: BASE_URL, apiKey: "$INFERHUB_API_KEY", api: "openai-completions" },
         );
-        assert.deepEqual(provider.config.models, []);
+        assert.equal(provider.config.models, undefined);
         assert.deepEqual(calls, []);
     });
 
@@ -305,6 +305,15 @@ describe("refreshModels", () => {
             models,
         );
         assert.equal(calls.length, before);
+    });
+
+    it("throws when the /v1/models fetch fails, so pi keeps the previous models", async () => {
+        stubFetch({}, 500);
+        const { config } = await install();
+        await assert.rejects(
+            config.refreshModels({ allowNetwork: true, signal, credential: apiKey, publish: noPublish }),
+            /InferHub model catalog failed: 500/,
+        );
     });
 
     it("fetches, persists and replaces the catalog with a keyed refresh", async () => {
