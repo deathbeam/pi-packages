@@ -765,7 +765,7 @@ describe("PlansScreen", () => {
         assert.ok(!lines.some((line) => /wire the tool.*t2$/.test(line.trimEnd())), "the id stays on the left");
         assert.ok(!lines.some((line) => line.includes("dropped the cache")), "a completed task is one line");
         // The bottom rule and footer close the screen, so the counter is the third-to-last row.
-        assert.ok(lines.at(-3)!.endsWith("1–11/12"), "the tasks scroll under the counter");
+        assert.ok(lines.at(-3)!.endsWith("1–11/15"), "the tasks scroll under the counter");
         for (const line of lines) assert.ok(visibleWidth(line) <= 100);
 
         value.handleInput("app.tools.expand");
@@ -785,20 +785,26 @@ describe("PlansScreen", () => {
         assert.ok(expanded[label + 1]!.includes("dropped the cache"));
     });
 
-    it("stays a plain outline until the details are expanded", () => {
+    it("keeps the plan's own detail and notes, and hides the task fields until expanded", () => {
         const { value } = screen("foo", 50);
         foo.notes = ["Ruling: widget stays in src"];
         try {
             const collapsed = value.render(100).map(plain);
             assert.ok(!collapsed.some((line) => line.includes("npm run check")), "no task goal");
-            assert.ok(!collapsed.some((line) => line.includes("Detail ─")), "no task detail");
-            assert.ok(!collapsed.some((line) => line.includes("Ruling: widget stays in src")), "no plan notes");
+            assert.ok(
+                collapsed.some((line) => line.includes("Detail ─")),
+                "the plan detail always shows",
+            );
+            assert.ok(
+                collapsed.some((line) => line.includes("Ruling: widget stays in src")),
+                "the plan notes always show",
+            );
+            assert.ok(!collapsed.some((line) => line.includes("src/tool.ts")), "no task detail");
 
             value.handleInput("app.tools.expand");
             const expanded = value.render(100).map(plain);
             assert.ok(expanded.some((line) => line.includes("npm run check")));
-            assert.ok(expanded.some((line) => line.includes("Detail ─")));
-            assert.ok(expanded.some((line) => line.includes("Ruling: widget stays in src")));
+            assert.ok(expanded.some((line) => line.includes("src/tool.ts")));
         } finally {
             foo.notes = [];
         }
@@ -988,7 +994,7 @@ describe("PlansScreen", () => {
         value.handleInput("\x1b[C");
         assert.match(value.render(100)[0]!, /^Plans  \[Tasks\]/);
         value.handleInput("tui.select.down");
-        assert.ok(value.render(100).at(-3)!.endsWith("2–11/12"), "↓ scrolled the tasks instead of moving to bar");
+        assert.ok(value.render(100).at(-3)!.endsWith("2–11/15"), "↓ scrolled the tasks instead of moving to bar");
 
         value.handleInput("\x1b[D");
         value.handleInput("tui.select.down");
@@ -1002,8 +1008,8 @@ describe("PlansScreen", () => {
         const { value } = screen("foo");
         value.render(100);
 
-        value.handleMouse({ type: "wheel", x: 80, y: 5, wheelDelta: 3 } as any);
-        assert.ok(value.render(100).at(-3)!.endsWith("3–12/12"), "three lines down stops at the plan's end");
+        value.handleMouse({ type: "wheel", x: 80, y: 5, wheelDelta: 9 } as any);
+        assert.ok(value.render(100).at(-3)!.endsWith("6–15/15"), "nine lines down stops at the plan's end");
         value.handleMouse({ type: "wheel", x: 1, y: 4, wheelDelta: 1 } as any);
         assert.ok(value.render(100).some((line) => line.includes("other goal")));
     });

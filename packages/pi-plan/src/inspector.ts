@@ -122,7 +122,7 @@ function taskBlock(
     return ["", ...box.render(width)];
 }
 
-/** Collapsed, the outline: the plan's goal and one block per task; the expansion adds every task's fields and the plan's prose. */
+/** The plan's goal and prose, and one block per task; the expansion adds every task's fields. */
 function taskRows(plan: Plan, theme: Theme, width: number, expanded: boolean): string[] {
     const current = plan.tasks.find((task) => task.status === "in_progress") ?? nextTask(plan);
     const blocks = plan.tasks.flatMap((task) => taskBlock(plan, task, theme, width, task === current, expanded));
@@ -133,8 +133,8 @@ function taskRows(plan: Plan, theme: Theme, width: number, expanded: boolean): s
         "",
         section(theme, "Tasks", width),
         ...blocks,
-        ...(expanded ? ["", section(theme, "Detail", width), ...markdown(theme, plan.detail, width)] : []),
-        ...(expanded && notes ? ["", section(theme, "Notes", width), ...markdown(theme, notes, width)] : []),
+        ...(plan.detail ? ["", section(theme, "Detail", width), ...markdown(theme, plan.detail, width)] : []),
+        ...(notes ? ["", section(theme, "Notes", width), ...markdown(theme, notes, width)] : []),
     ].map((line) => truncateToWidth(line, width, "…", true));
 }
 
