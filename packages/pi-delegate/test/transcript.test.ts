@@ -224,6 +224,23 @@ describe("tool call rows", () => {
         );
     });
 
+    // A captured result can carry terminal control sequences; the terminal would execute them and erase the screen.
+    it("strips the control sequences a captured result carries", () => {
+        let expanded = false;
+        const captured = new Transcript(theme, () => expanded);
+        captured.sync([toolCall, toolResult("\x1b[J\x1b[3F\r\n\x1b[K[\x1b[32m✓0\x1b[m\r\nlast")]);
+        const rows = () => captured.window(80, undefined, 20).lines.join("\n");
+        assert.match(rows(), /↳ \[✓0/, "the preview lost the result's first line");
+        expanded = true;
+        captured.invalidate();
+        assert.match(rows(), /✓0[\s\S]*last/, "the expanded output lost a line");
+        assert.doesNotMatch(
+            rows(),
+            /\x1b\[J|\x1b\[3F|\x1b\[K|\x1b\[32m|\x1b\[m|\r/,
+            "a control sequence reached the terminal",
+        );
+    });
+
     // A finished tool with empty output still counts as finished: the result arrived, its preview is empty.
     it("treats an empty result as finished", () => {
         const silent = new Transcript(theme);

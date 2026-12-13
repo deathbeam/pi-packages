@@ -164,7 +164,7 @@ function getRenderText(result: unknown, showImages: boolean): string {
         (result as { content?: Array<{ type: string; text?: string; data?: string; mimeType?: string }> })?.content ??
         [];
     const text = textParts(content)
-        .map((entry) => sanitizeOutput(entry.replace(/\r/g, "")))
+        .map((entry) => sanitizeOutput(entry))
         .join("\n");
     const images = content.filter((entry) => entry.type === "image");
     if (images.length === 0 || (getCapabilities().images && showImages)) {

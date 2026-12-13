@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { resultText, textParts } from "../src/text.ts";
+import { resultText, sanitizeOutput, textParts } from "../src/text.ts";
 
 describe("textParts", () => {
     it("reads a plain string content as one part", () => {
@@ -54,5 +54,27 @@ describe("resultText", () => {
 
     it("reads a string content as it is", () => {
         assert.equal(resultText({ content: "as is" }), "as is");
+    });
+});
+
+describe("sanitizeOutput", () => {
+    it("strips the escape sequences a terminal would execute", () => {
+        assert.equal(sanitizeOutput("\x1b[J\x1b[3F\r\n\x1b[?1h\x1b=\x1b(Bok"), "\nok");
+    });
+
+    it("strips other string sequences, and an unterminated one up to the end of its line", () => {
+        assert.equal(sanitizeOutput("a\x1bPq#0;2;0;0;0\x1b\\b"), "ab");
+        assert.equal(sanitizeOutput("\x1b]8;;file:///a\nnext"), "\nnext");
+    });
+
+    it("strips colours and hyperlinks, keeping their text", () => {
+        assert.equal(
+            sanitizeOutput("\x1b[0;31mfatal\x1b[m: \x1b]8;;file:///a.cs\x1b\\a.cs\x1b]8;;\x07"),
+            "fatal: a.cs",
+        );
+    });
+
+    it("drops control characters but tabs and newlines", () => {
+        assert.equal(sanitizeOutput("a\rb\u0008c\td\n\u007f\u009b\ufff9e"), "abc\td\ne");
     });
 });

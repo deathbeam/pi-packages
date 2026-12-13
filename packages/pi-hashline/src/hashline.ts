@@ -12,8 +12,8 @@ export {
     computeAffectedLineRange,
     computeChangedLineRange,
     formatHashlineRegion,
-    sanitizeOutput,
     splitTrailingNotices,
     splitVisibleLines,
     stripHashlinePrefixes,
 } from "./hashline/format";
+export { sanitizeOutput } from "@deathbeam/pi-shared";

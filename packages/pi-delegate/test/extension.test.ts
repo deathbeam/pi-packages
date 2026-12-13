@@ -282,6 +282,41 @@ describe("tool renderers", () => {
         }
     });
 
+    // A delegate's diff and a child's failure text reach the parent's chat through these cards; neither may arrive
+    // as control codes.
+    it("strips control sequences from applied diffs and failure text", () => {
+        const app = registerExtension();
+        const apply = app
+            .tool("delegate_apply")
+            .renderResult(
+                { content: [], details: { id: "a1b2c3d4", agent: "worker", diff: "@@ -1 +1 @@\n-old\r\n+new\x1b[J" } },
+                { expanded: true },
+                theme,
+                { isError: false, keyHint },
+            )
+            .render(80)
+            .join("\n");
+        assert.match(apply, /new/, "the diff lost its added line");
+        assert.doesNotMatch(apply, /\x1b\[J|\r/, "the applied diff carried a control sequence");
+        const report = (details: Record<string, unknown>) =>
+            app.renderReport({ details }, { expanded: false }, theme).render(80).join("\n");
+        const failed = report({ id: "a1b2c3d4", agent: "worker", error: "boom\x1b[2J" });
+        assert.match(failed, /boom/, "the report lost its error");
+        assert.doesNotMatch(failed, /\x1b\[2J/, "the report's error carried a control sequence");
+        const fallback = app
+            .tool("delegate")
+            .renderResult(
+                { content: [{ type: "text", text: "Specific\x1b[J failure" }], details: undefined },
+                { expanded: false },
+                theme,
+                { isError: true },
+            )
+            .render(80)
+            .join("\n");
+        assert.match(fallback, /Specific failure/, "the fallback lost its message");
+        assert.doesNotMatch(fallback, /\x1b\[J/, "the fallback carried a control sequence");
+    });
+
     // Collapse after wrapping: a long single-line message must not become an unbounded tool card.
     it("caps the collapsed call preview and expands it", () => {
         const app = registerExtension();

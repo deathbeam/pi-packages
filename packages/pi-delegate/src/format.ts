@@ -8,6 +8,7 @@ import {
     formatCost,
     formatTokens,
     markdownRows,
+    sanitizeOutput,
     STATUS_STYLE,
     textParts,
 } from "@deathbeam/pi-shared";
@@ -253,7 +254,7 @@ export function capDiff(text: string): { diff: string; note?: string } {
 }
 
 export function resultPreview(result: unknown): string | undefined {
-    const text = textParts((result as { content?: unknown })?.content).join("\n");
+    const text = sanitizeOutput(textParts((result as { content?: unknown })?.content).join("\n"));
     const line = text
         .split("\n")
         .find((candidate) => candidate.trim())
@@ -356,7 +357,11 @@ export function widgetJobs<T>(jobs: T[]): { shown: T[]; hidden: number } {
 
 export function resultFallback(body: string, theme: Theme, isError: boolean): Text {
     const mark = statusText(theme, isError ? "failed" : "done");
-    return new Text(`\n${mark} ${theme.fg(isError ? "error" : "toolOutput", body || "(no output)")}`, 0, 0);
+    return new Text(
+        `\n${mark} ${theme.fg(isError ? "error" : "toolOutput", sanitizeOutput(body) || "(no output)")}`,
+        0,
+        0,
+    );
 }
 
 export function appendOutput(

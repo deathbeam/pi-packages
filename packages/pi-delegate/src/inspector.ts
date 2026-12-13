@@ -22,7 +22,7 @@ import {
     visibleWidth,
     wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { hardBreaks, STATUS_STYLE, textParts } from "@deathbeam/pi-shared";
+import { hardBreaks, sanitizeOutput, STATUS_STYLE, textParts } from "@deathbeam/pi-shared";
 import { type ChildMessage, sessionMessages } from "./child.ts";
 import {
     elapsedMs,
@@ -99,7 +99,7 @@ class ToolRow implements Component {
 
     setResult(message: Extract<ChildMessage, { role: "toolResult" }>) {
         this.result = resultPreview(message);
-        this.output = textParts(message.content).join("\n").trim();
+        this.output = sanitizeOutput(textParts(message.content).join("\n")).trim();
         this.done = true;
         this.error = message.isError === true;
     }
@@ -172,6 +172,8 @@ export class Transcript {
         }
         if (message.role === "assistant") {
             // Thinking blocks are the child's scratchpad; the inspector shows what it said and did.
+            // shortcut: a model's own text and tool arguments render as is, like in pi's chat; upgrade when a model
+            // emits control bytes. Captured output and failure text are sanitized.
             this.history.add(new AssistantMessageComponent(message, true, undefined, ""));
             for (const part of message.content) {
                 if (part.type !== "toolCall") continue;
@@ -414,7 +416,12 @@ export function registerInspector(
                             ...shown,
                             ...Array(Math.max(0, height - shown.length)).fill(""),
                             ...(job.detail
-                                ? [truncateToWidth(theme.fg(STATUS_STYLE.failed.color, job.detail), width)]
+                                ? [
+                                      truncateToWidth(
+                                          theme.fg(STATUS_STYLE.failed.color, sanitizeOutput(job.detail)),
+                                          width,
+                                      ),
+                                  ]
                                 : []),
                             `${truncateToWidth(usage, Math.max(0, width - visibleWidth(counterText) - 2), "…")}  ${theme.fg("dim", counterText)}`,
                         ]

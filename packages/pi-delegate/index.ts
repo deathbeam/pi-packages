@@ -11,6 +11,7 @@ import {
     dropNullOptionals,
     moreLines,
     resultText,
+    sanitizeOutput,
 } from "@deathbeam/pi-shared";
 import type { ExtensionAPI, ExtensionContext, Skill, Theme } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, renderDiff } from "@earendil-works/pi-coding-agent";
@@ -623,7 +624,7 @@ export default function (pi: ExtensionAPI) {
         container.addChild(
             new Text(resultHeader(theme, report, jobSummary(report), report.error ? "failed" : "done"), 0, 0),
         );
-        if (report.error) container.addChild(new Text(theme.fg("error", report.error), 0, 0));
+        if (report.error) container.addChild(new Text(theme.fg("error", sanitizeOutput(report.error)), 0, 0));
         else if (report.output) {
             container.addChild(new Spacer(1));
             appendOutput(container, report.output, expanded, theme, keyHint);
@@ -905,7 +906,7 @@ export default function (pi: ExtensionAPI) {
             const body = resultText(result);
             if (context.isError || !details?.agent) return resultFallback(body, theme, context.isError);
             const header = `\n${resultHeader(theme, details, "changes applied")}`;
-            const diff = details.diff?.trim() ? renderDiff(piDiff(details.diff)) : "";
+            const diff = details.diff?.trim() ? renderDiff(piDiff(sanitizeOutput(details.diff))) : "";
             if (!diff) return new Text(header, 0, 0);
             // Collapsed shows the head like the other delegate previews; expanded shows the full colored diff.
             const { shown, hidden } = capLines(diff.split("\n"), expanded ? Infinity : COLLAPSED_LINES);

@@ -14,6 +14,7 @@
 
 - `textParts(content: unknown): string[]` — the text parts of a tool result's content, in order.
 - `resultText(result: { content: unknown }): string` — a tool result's text as one newline-joined string.
+- `sanitizeOutput(text: string): string` — captured command output made safe to render: escape sequences and control characters are removed, so only text, tabs and newlines stay.
 
 ### Tokens
 

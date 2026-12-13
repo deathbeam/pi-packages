@@ -13,13 +13,6 @@ const ANCHOR_PREFIX_RE = new RegExp(`^(\\s*\\d+#[${NIBBLE_STR}]{${HASH_LENGTH}}:
 const ANCHOR_CONTEXT_LINES = 2;
 const ANCHOR_MAX_OUTPUT_LINES = 12;
 
-/** Strip ANSI escapes and unsafe control/format characters before terminal rendering. */
-export function sanitizeOutput(text: string): string {
-    return text
-        .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
-        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufff9-\ufffb]/g, "");
-}
-
 /**
  * Strip hashline display prefixes from annotated text, e.g. ` 12#ABC:const x`
  * becomes `const x`. The prefixes are model-facing (read/grep output keeps

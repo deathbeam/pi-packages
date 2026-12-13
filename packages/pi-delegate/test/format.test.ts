@@ -255,6 +255,13 @@ describe("resultPreview", () => {
         assert.equal(resultPreview({ content: [{ type: "image", data: "x" }] }), undefined);
         assert.equal(resultPreview({ content: [{ type: "text", text: "x".repeat(200) }] })!.length, 120);
     });
+
+    it("strips the control sequences a captured result carries", () => {
+        assert.equal(
+            resultPreview({ content: [{ type: "text", text: "\x1b[J\x1b[3F\r\n\x1b[K[\x1b[32m✓0\x1b[m" }] }),
+            "[✓0",
+        );
+    });
 });
 
 describe("reportText", () => {
