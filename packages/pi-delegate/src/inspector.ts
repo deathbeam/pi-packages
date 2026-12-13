@@ -112,22 +112,19 @@ class ToolRow implements Component {
         const expanded = this.expanded();
         const full = expanded ? this.output : undefined;
         const detail = toolCallDetail(this.name, this.args, expanded);
-        // The name gets its own row so the first command line is not repeated under it.
-        const lines = detail.includes("\n") ? detail.split("\n") : undefined;
-        const text = toolLines(theme, this.name, lines ? "" : detail, full ? undefined : this.result, this.error)
-            .flatMap((line, index) => {
-                if (index !== 0) return [line];
-                const rows = lines ? lines.map((row) => theme.fg("accent", row)) : [];
-                if (full)
-                    rows.push(...full.split("\n").map((row) => theme.fg(this.error ? "error" : "toolOutput", row)));
-                return [line, ...rows];
-            })
-            .map((line) => truncateToWidth(line, inner))
-            .join("\n");
+        // The first command line stays beside the name; the rest follow it as their own rows.
+        const [first = "", ...more] = detail.split("\n");
+        const [call, ...preview] = toolLines(theme, this.name, first, full ? undefined : this.result, this.error);
+        const rows = [
+            call,
+            ...more.map((row) => theme.fg("accent", row)),
+            ...(full ? full.split("\n").map((row) => theme.fg(this.error ? "error" : "toolOutput", row)) : preview),
+        ];
         const bg = this.error ? "toolErrorBg" : this.done ? "toolSuccessBg" : "toolPendingBg";
         // pi's own tool box and spacing; only the content is compact.
         const box = new Box(1, 1, (line) => theme.bg(bg, line));
-        box.addChild(new Text(text, 0, 0));
+        // Expanded lets Text wrap long rows; collapsed keeps each row to one line.
+        box.addChild(new Text((expanded ? rows : rows.map((row) => truncateToWidth(row, inner))).join("\n"), 0, 0));
         return ["", ...box.render(width)];
     }
 }

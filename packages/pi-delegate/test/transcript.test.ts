@@ -338,6 +338,39 @@ describe("tool call rows", () => {
             "the finished call's output did not follow its command lines",
         );
     });
+
+    it("wraps a long one-line command and output line instead of cutting them when expanded", () => {
+        let expanded = false;
+        const finished = new Transcript(theme, () => expanded);
+        const command = `echo ${"a".repeat(60)} COMMAND-END`;
+        const output = `${"b".repeat(60)} OUTPUT-END`;
+        finished.sync([
+            {
+                role: "assistant",
+                content: [{ type: "toolCall", id: "b1", name: "bash", arguments: { command } }],
+                timestamp: 1,
+            },
+            {
+                role: "toolResult",
+                toolCallId: "b1",
+                toolName: "bash",
+                content: [{ type: "text", text: output }],
+                isError: false,
+                timestamp: 2,
+            },
+        ] as any);
+        const collapsed = finished.window(40, undefined, 40).lines.join("\n");
+        assert.doesNotMatch(collapsed, /COMMAND-END|OUTPUT-END/, "the collapsed row wrapped instead of cutting");
+        expanded = true;
+        finished.invalidate();
+        const shown = finished.window(40, undefined, 40).lines;
+        assert.match(shown.join("\n"), /COMMAND-END/, "expanding cut a long command");
+        assert.match(shown.join("\n"), /OUTPUT-END/, "expanding cut a long output line");
+        assert.ok(
+            shown.every((row) => visibleWidth(row) <= 40),
+            "an expanded row overflowed the width",
+        );
+    });
 });
 
 describe("delegate inspector", () => {
