@@ -5,7 +5,7 @@ import { Type } from "typebox";
 import { argText, callRenderer, capLines, cappedRows, moreLines, resultText } from "@deathbeam/pi-shared";
 import type { ExtensionAPI, ExtensionContext, Skill, Theme } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, renderDiff } from "@earendil-works/pi-coding-agent";
-import { Box, Container, Spacer, Text } from "@earendil-works/pi-tui";
+import { Box, Container, Spacer, Text, TruncatedText } from "@earendil-works/pi-tui";
 import {
     appendOutput,
     capDiff,
@@ -240,7 +240,7 @@ export default function (pi: ExtensionAPI) {
         // A component factory, because Pi cuts string-array widgets at ten lines.
         ctx.ui.setWidget(WIDGET_KEY, () => {
             const container = new Container();
-            for (const line of lines) container.addChild(new Text(line, 1, 0));
+            for (const line of lines) container.addChild(new TruncatedText(line, 1, 0));
             return container;
         });
     }
