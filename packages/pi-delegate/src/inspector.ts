@@ -26,6 +26,7 @@ import { hardBreaks, textParts } from "@deathbeam/pi-shared";
 import { type ChildMessage, sessionMessages } from "./child.ts";
 import {
     elapsedMs,
+    idleSegment,
     formatDuration,
     formatTools,
     jobIdentity,
@@ -81,17 +82,17 @@ export class History {
 class ToolRow implements Component {
     private readonly theme: Theme;
     private readonly name: string;
-    private readonly detail: string;
+    private readonly args: unknown;
     private readonly expanded: () => boolean;
     private result?: string;
     private output?: string;
     private done = false;
     private error = false;
 
-    constructor(theme: Theme, name: string, detail: string, expanded: () => boolean) {
+    constructor(theme: Theme, name: string, args: unknown, expanded: () => boolean) {
         this.theme = theme;
         this.name = name;
-        this.detail = detail;
+        this.args = args;
         this.expanded = expanded;
     }
 
@@ -108,13 +109,21 @@ class ToolRow implements Component {
         const theme = this.theme;
         // The box's own horizontal padding leaves width - 2 for each truncated row.
         const inner = Math.max(1, width - 2);
-        const full = this.expanded() ? this.output : undefined;
-        const text = toolLines(theme, this.name, this.detail, full ? undefined : this.result, this.error)
-            .flatMap((line, index) =>
-                index === 0 && full
-                    ? [line, ...full.split("\n").map((row) => theme.fg(this.error ? "error" : "toolOutput", row))]
-                    : [line],
-            )
+        const expanded = this.expanded();
+        const full = expanded ? this.output : undefined;
+        const detail = toolCallDetail(this.name, this.args, expanded);
+        // An expanded shell call's detail is the whole command, so the name gets its own row and each
+        // command line goes under it instead of repeating the first line in the call row; a finished
+        // call's result preview (collapsed) or full output (expanded) follows these lines as before.
+        const lines = detail.includes("\n") ? detail.split("\n") : undefined;
+        const text = toolLines(theme, this.name, lines ? "" : detail, full ? undefined : this.result, this.error)
+            .flatMap((line, index) => {
+                if (index !== 0) return [line];
+                const rows = lines ? lines.map((row) => theme.fg("accent", row)) : [];
+                if (full)
+                    rows.push(...full.split("\n").map((row) => theme.fg(this.error ? "error" : "toolOutput", row)));
+                return [line, ...rows];
+            })
             .map((line) => truncateToWidth(line, inner))
             .join("\n");
         const bg = this.error ? "toolErrorBg" : this.done ? "toolSuccessBg" : "toolPendingBg";
@@ -172,12 +181,7 @@ export class Transcript {
             this.history.add(new AssistantMessageComponent(message, true, undefined, ""));
             for (const part of message.content) {
                 if (part.type !== "toolCall") continue;
-                const row = new ToolRow(
-                    this.theme,
-                    part.name,
-                    toolCallDetail(part.name, part.arguments),
-                    this.expanded,
-                );
+                const row = new ToolRow(this.theme, part.name, part.arguments, this.expanded);
                 this.pending.set(part.id, this.history.add(row));
             }
             return;
@@ -236,6 +240,7 @@ export function registerInspector(
                 overlayOptions: { width: "100%", maxHeight: "100%", row: 0, col: 0 },
             } as const;
             let stopRedraw: (() => void) | undefined;
+            let refreshTimer: ReturnType<typeof setInterval> | undefined;
             try {
                 await ctx.ui.custom((tui, theme, keys, done) => {
                     let selectedId = id || store.all()[0]!.id;
@@ -357,7 +362,7 @@ export function registerInspector(
                                     `${theme.fg(start + index === selectedIndex && focus === "list" ? "accent" : "text", start + index === selectedIndex ? "›" : " ")} ${statusText(theme, item.status)} ${jobIdentity(theme, item)}`,
                                 ),
                                 row(theme.fg("muted", `    ${item.description}`)),
-                                row(theme.fg("muted", `    ${usageStats(item, elapsedMs(item))}`)),
+                                row(theme.fg("muted", `    ${usageStats(item, elapsedMs(item))}${idleSegment(item)}`)),
                             ]);
                         return [
                             ...lines,
@@ -405,7 +410,7 @@ export function registerInspector(
                             : `0/${window.total}`;
                         const rows = [
                             truncateToWidth(
-                                `${statusText(theme, job.status)} ${jobIdentity(theme, job)} ${job.description} ${theme.fg("muted", `· ${formatDuration(elapsedMs(job))}`)}`,
+                                `${statusText(theme, job.status)} ${jobIdentity(theme, job)} ${job.description} ${theme.fg("muted", `· ${formatDuration(elapsedMs(job))}${idleSegment(job)}`)}`,
                                 width,
                             ),
                             truncateToWidth(theme.fg("dim", job.model), width),
@@ -436,6 +441,8 @@ export function registerInspector(
                         loadMessages(store.find(selectedId));
                         tui.requestRender();
                     });
+                    // Elapsed and idle time move even when the child produces nothing, so redraw once a second.
+                    refreshTimer = setInterval(() => tui.requestRender(), 1000);
                     return {
                         render(width: number) {
                             const items = jobs();
@@ -566,6 +573,7 @@ export function registerInspector(
                 }, screen);
             } finally {
                 stopRedraw?.();
+                if (refreshTimer) clearInterval(refreshTimer);
             }
         },
     });

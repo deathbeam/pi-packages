@@ -434,7 +434,7 @@ describe("inspector", () => {
             () => {},
             app.tuiCtx,
         );
-        app.inspect.handler("", { mode: "tui", ui: app.ui });
+        const observing = app.inspect.handler("", { mode: "tui", ui: app.ui });
         const view = await withTimeout(app.viewerReady);
         const rows = view.render(80);
         const toolsRow = rows.findIndex((row: string) => row.includes("read, grep"));
@@ -442,6 +442,8 @@ describe("inspector", () => {
         assert.ok(toolsRow >= 0 && skillsRow === toolsRow + 1, "skills row missing right under the tools row");
         assert.match(rows[skillsRow + 1].split("│")[1], /─{20}/);
         await cancelJob(app, job);
+        view.handleInput("\x1b");
+        await observing;
     });
 
     it("opens the observer on a live job", async () => {
@@ -702,7 +704,7 @@ describe("inspector", () => {
             "the pane's footer line lost the usage totals or the scroll counter",
         );
         assert.doesNotMatch(liveRows[0] ?? "", /3\.7%\/1\.0M/, "the footer owns context, not the header");
-        assert.match(liveRows[0] ?? "", / · \d+s\s*$/, "the header keeps the elapsed time");
+        assert.match(liveRows[0] ?? "", / · \d+s( · \d+s idle)?\s*$/, "the header keeps the elapsed time");
         assert.match(view.render(80)[4].split("│")[0], /    37k\/1\.0M · \d+s/);
         assert.doesNotMatch(view.render(80).join("\n"), /\b\d+ tool calls?\b/);
         view.handleInput("\x1b");
@@ -785,6 +787,17 @@ describe("inspector", () => {
             "finished job missing from list details",
         );
         assert.match(listed.content[0].text, new RegExp(`${first.details.id} explorer · done`));
+        const contentLines = listed.content[0].text.split("\n");
+        assert.match(
+            contentLines.find((line: string) => line.includes(second.details.id)) ?? "",
+            / · \d+s \/ \d+s( · .+)?$/,
+            "delegate_list content lost the running job's idle time",
+        );
+        assert.doesNotMatch(
+            contentLines.find((line: string) => line.includes(first.details.id)) ?? "",
+            /\/ \d+s( · .+)?$/,
+            "delegate_list content showed idle time for a finished job",
+        );
         colored.length = 0;
         const listCard = app.list
             .renderResult(listed, { expanded: false }, theme, { isError: false, keyHint })

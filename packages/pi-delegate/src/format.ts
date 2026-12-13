@@ -188,7 +188,8 @@ export function toolLines(theme: Theme, name: string, detail: string, result?: s
     return result ? [call, `${theme.fg("muted", "↳")} ${theme.fg(isError ? "error" : "toolOutput", result)}`] : [call];
 }
 
-export function toolCallDetail(toolName: string, args: unknown): string {
+/** The one-line detail of a call; expanded, a shell command is returned whole instead of cut to its first line. */
+export function toolCallDetail(toolName: string, args: unknown, expanded = false): string {
     const input = (args ?? {}) as Record<string, unknown>;
     function value(key: string): string {
         return typeof input[key] === "string" ? (input[key] as string).trim() : "";
@@ -196,8 +197,10 @@ export function toolCallDetail(toolName: string, args: unknown): string {
     const path = value("path") || ".";
     switch (toolName) {
         case "bash":
-        case "powershell":
-            return value("command").split("\n")[0];
+        case "powershell": {
+            const command = value("command");
+            return expanded ? command : command.split("\n")[0];
+        }
         case "read":
         case "write":
         case "edit":
@@ -345,6 +348,12 @@ export function jobLine(info: { description?: string } & UsageInfo, elapsedMs: n
     return [info.description?.trim(), usageStats(info, elapsedMs)].filter(Boolean).join(" · ");
 }
 
+/** The idle time of a running job after a slash, ` / 45s`, in the caller's muted text; empty otherwise, so a finished or restored job shows elapsed time alone. */
+export function idleSegment(job: { status: JobStatus; lastOutputAt?: number }, now = Date.now()): string {
+    return job.status === "running" && typeof job.lastOutputAt === "number"
+        ? ` / ${formatDuration(now - job.lastOutputAt)}`
+        : "";
+}
 /** Shows the newest jobs; the rest are counted in a "more running" footer. */
 export function widgetJobs<T>(jobs: T[]): { shown: T[]; hidden: number } {
     const shown = jobs.slice(-WIDGET_MAX_JOBS);

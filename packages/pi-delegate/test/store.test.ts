@@ -97,3 +97,35 @@ describe("job finish", () => {
         assert.deepEqual(saved.at(-1)?.usage, job.usage);
     });
 });
+
+describe("job idle clock", () => {
+    // Idle is time since the child's last activity of any kind: thinking arrives as contextTokens updates,
+    // so it resets the clock too; only a long-running command, which sends nothing, lets it grow.
+    it("moves on any change, and only on a change", () => {
+        const store = createJobStore(() => {});
+        const job: any = { ...jobEntry("a", "running"), lastOutputAt: 1000, controller: new AbortController() };
+        store.launch(job);
+        const realNow = Date.now;
+        let now = 2000;
+        Date.now = () => now;
+        try {
+            store.record(job, { toolCalls: 1 });
+            assert.equal(job.lastOutputAt, 2000, "a toolCalls-only update did not reset the idle clock");
+            now = 3000;
+            store.record(job, { contextTokens: 42 });
+            assert.equal(job.lastOutputAt, 3000, "a contextTokens-only update did not reset the idle clock");
+            now = 4000;
+            store.record(job, {
+                message: { role: "assistant", content: [{ type: "thinking", thinking: "hmm" }] } as any,
+            });
+            assert.equal(job.lastOutputAt, 4000, "a thinking message did not reset the idle clock");
+            now = 5000;
+            store.record(job, { toolCalls: 1, contextTokens: 42 });
+            assert.equal(job.lastOutputAt, 4000, "an update that changed nothing reset the idle clock");
+            store.record(job, {});
+            assert.equal(job.lastOutputAt, 4000, "an empty update reset the idle clock");
+        } finally {
+            Date.now = realNow;
+        }
+    });
+});

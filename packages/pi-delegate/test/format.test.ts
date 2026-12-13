@@ -7,6 +7,7 @@ import {
     appendOutput,
     capDiff,
     COLLAPSED_OUTPUT_LINES,
+    idleSegment,
     jobLine,
     limitOutput,
     piDiff,
@@ -230,6 +231,25 @@ describe("toolCallDetail", () => {
     });
 });
 
+describe("toolCallDetail expanded", () => {
+    it("cuts a shell command to its first line collapsed and returns it whole expanded", () => {
+        assert.equal(toolCallDetail("bash", { command: "npm test\nsecond line\nthird" }), "npm test");
+        assert.equal(
+            toolCallDetail("bash", { command: "npm test\nsecond line\nthird" }, true),
+            "npm test\nsecond line\nthird",
+        );
+        assert.equal(toolCallDetail("powershell", { command: "a\nb" }), "a");
+        assert.equal(toolCallDetail("powershell", { command: "a\nb" }, true), "a\nb");
+        assert.equal(toolCallDetail("bash", undefined, true), "");
+    });
+
+    it("leaves every other tool's detail unchanged when expanded", () => {
+        const args = { path: "src/a.ts", content: "first line\nsecond line" };
+        assert.equal(toolCallDetail("write", args), "src/a.ts");
+        assert.equal(toolCallDetail("write", args, true), "src/a.ts");
+    });
+});
+
 describe("resultPreview", () => {
     it("previews text, skips images and truncates long output", () => {
         assert.equal(resultPreview({ content: [{ type: "text", text: "\n  12 passing\n" }] }), "12 passing");
@@ -282,6 +302,18 @@ describe("jobLine", () => {
         assert.equal(jobLine({ description: "find callers" }, 42000), "find callers · 42s");
         assert.equal(jobLine({}, 0), "0s");
         assert.equal(jobLine({ description: "x", toolCalls: 3, contextTokens: 2400 } as any, 42000), "x · 2.4k · 42s");
+    });
+});
+
+describe("idleSegment", () => {
+    it("shows time since last output for a running job only", () => {
+        assert.equal(idleSegment({ status: "running", lastOutputAt: 1000 }, 13000), " / 12s");
+        assert.equal(idleSegment({ status: "done", lastOutputAt: 1000 }, 13000), "");
+        assert.equal(
+            idleSegment({ status: "running" }, 13000),
+            "",
+            "a restored job without lastOutputAt shows no idle time",
+        );
     });
 });
 

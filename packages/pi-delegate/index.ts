@@ -13,6 +13,7 @@ import {
     type DelegateDetails,
     type DelegateReport,
     elapsedMs,
+    idleSegment,
     isolationWords,
     jobIdentity,
     jobLine,
@@ -98,7 +99,7 @@ function stringList(value: unknown): string[] {
 
 /** Status icon, identity, and the muted detail line: the row the widget and delegate_list both show. */
 function jobRow(theme: Theme, job: InspectJob, now: number): string {
-    return `${statusText(theme, job.status)} ${jobIdentity(theme, job)} ${theme.fg("muted", jobLine(job, elapsedMs(job, now)))}`;
+    return `${statusText(theme, job.status)} ${jobIdentity(theme, job)} ${theme.fg("muted", `${jobLine(job, elapsedMs(job, now))}${idleSegment(job, now)}`)}`;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -415,6 +416,7 @@ export default function (pi: ExtensionAPI) {
             skills,
             toolCalls: 0,
             startedAt: Date.now(),
+            lastOutputAt: Date.now(),
             contextWindow: contextWindowFor(ctx, model),
             isolation,
             controller: new AbortController(),
@@ -959,7 +961,7 @@ export default function (pi: ExtensionAPI) {
             }
             const lines = jobs.map((job) => {
                 const tag = isolationWords(job);
-                return `- ${job.id} ${job.agent} · ${job.status}${tag ? ` · ${tag}` : ""} · ${jobLine(job, elapsedMs(job, now))}${lastActivity(job)}`;
+                return `- ${job.id} ${job.agent} · ${job.status}${tag ? ` · ${tag}` : ""} · ${jobLine(job, elapsedMs(job, now))}${idleSegment(job, now)}${lastActivity(job)}`;
             });
             return {
                 content: [

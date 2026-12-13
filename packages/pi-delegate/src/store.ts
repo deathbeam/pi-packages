@@ -17,6 +17,8 @@ export type InspectJob = {
     contextWindow?: number;
     startedAt: number;
     endedAt?: number;
+    /** When the child was last active in any way (thinking included); absent on jobs restored from older sessions. */
+    lastOutputAt?: number;
     status: JobStatus;
     /** The child's transcript, kept in memory only: its session file is the source of truth. */
     messages: ChildMessage[];
@@ -122,7 +124,11 @@ export function createJobStore(append: (customType: string, data: InspectJob) =>
                 job.messages.push(update.message);
                 changed = true;
             }
-            if (changed) notify();
+            // Any activity resets the idle clock: thinking arrives as contextTokens updates, a running command sends nothing.
+            if (changed) {
+                job.lastOutputAt = Date.now();
+                notify();
+            }
         },
         /** Leaves the live set and writes the completion entry; false when the job was cancelled. */
         finish: (job: DelegateJob, status: JobStatus, detail?: string): boolean => {

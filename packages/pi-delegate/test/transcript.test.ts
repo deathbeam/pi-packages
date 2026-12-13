@@ -255,6 +255,89 @@ describe("tool call rows", () => {
             "a failed result must render in the error color",
         );
     });
+
+    // A pending call has no output yet, so expanding it shows the whole input the collapsed row truncates.
+    it("shows the full input of a pending call when expanded", () => {
+        let expanded = false;
+        const running = new Transcript(theme, () => expanded);
+        running.sync([
+            {
+                role: "assistant",
+                content: [
+                    {
+                        type: "toolCall",
+                        id: "b1",
+                        name: "bash",
+                        arguments: { command: "echo one\necho two\necho three" },
+                    },
+                ],
+                timestamp: 1,
+            },
+        ] as any);
+        const collapsed = running.window(80, undefined, 20).lines.join("\n");
+        assert.match(collapsed, /echo one/, "the call row lost the command's first line");
+        assert.doesNotMatch(collapsed, /echo two/, "the collapsed row showed more than the first line");
+        expanded = true;
+        running.invalidate();
+        const shown = running.window(80, undefined, 20).lines.join("\n");
+        assert.match(shown, /echo one/);
+        assert.equal(
+            shown.split("echo one").length - 1,
+            1,
+            "expanding a pending call duplicated the command's first line",
+        );
+        assert.match(shown, /echo two/, "expanding a pending call hid the command's second line");
+        assert.match(shown, /echo three/, "expanding a pending call hid the command's third line");
+    });
+
+    // A finished call expands the same way: the whole command first, then the output it already showed expanded.
+    it("shows a finished call's whole command followed by its output when expanded", () => {
+        let expanded = false;
+        const finished = new Transcript(theme, () => expanded);
+        finished.sync([
+            {
+                role: "assistant",
+                content: [
+                    {
+                        type: "toolCall",
+                        id: "b1",
+                        name: "bash",
+                        arguments: { command: "echo one\necho two\necho three" },
+                    },
+                ],
+                timestamp: 1,
+            },
+            {
+                role: "toolResult",
+                toolCallId: "b1",
+                toolName: "bash",
+                content: [{ type: "text", text: "done output\nsecond output" }],
+                isError: false,
+                timestamp: 2,
+            },
+        ] as any);
+        const collapsed = finished.window(80, undefined, 20).lines.join("\n");
+        assert.match(collapsed, /echo one/, "the call row lost the command's first line");
+        assert.doesNotMatch(collapsed, /echo two/, "the collapsed row showed more than the first line");
+        assert.doesNotMatch(collapsed, /echo three/, "the collapsed row showed more than the first line");
+        assert.match(collapsed, /done output/, "the collapsed row lost the result preview");
+        assert.doesNotMatch(collapsed, /second output/, "the collapsed row showed the full output");
+        expanded = true;
+        finished.invalidate();
+        const shown = finished.window(80, undefined, 20).lines.join("\n");
+        assert.equal(
+            shown.split("echo one").length - 1,
+            1,
+            "expanding a finished call duplicated the command's first line",
+        );
+        assert.match(shown, /echo two/, "expanding a finished call hid the command's second line");
+        assert.match(shown, /echo three/, "expanding a finished call hid the command's third line");
+        assert.match(shown, /second output/, "expanding a finished call hid the full output");
+        assert.ok(
+            shown.indexOf("echo three") < shown.indexOf("done output"),
+            "the finished call's output did not follow its command lines",
+        );
+    });
 });
 
 describe("delegate inspector", () => {
@@ -363,9 +446,9 @@ describe("delegate inspector", () => {
     });
 
     // One job in the named state, Enter wired to \r, the dialog's answers scripted by `answer`.
-    function enterHarness(status: string, answer: boolean) {
+    function enterHarness(status: string, answer: boolean, extra: Record<string, unknown> = {}) {
         const store = createJobStore(() => {});
-        store.launch({ ...jobEntry("insp1", status), controller: new AbortController() } as any);
+        store.launch({ ...jobEntry("insp1", status, extra), controller: new AbortController() } as any);
         const commands: Record<string, any> = {};
         const acted = { cancel: [] as string[], revive: [] as string[] };
         registerInspector(
@@ -407,6 +490,7 @@ describe("delegate inspector", () => {
             asked,
             closes: () => closes,
             footer: () => stripVTControlCharacters(view.render(100).at(-1) ?? ""),
+            render: () => stripVTControlCharacters(view.render(100).join("\n")),
             // The confirm continuation runs after the overlay closes, so settle a macrotask past it.
             enter: async () => {
                 view.handleInput("\r");
@@ -469,5 +553,15 @@ describe("delegate inspector", () => {
         assert.deepEqual(app.asked, []);
         assert.deepEqual(app.acted, { cancel: [], revive: [] });
         await app.shut();
+    });
+
+    it("shows idle time in the header of a running job, and not of a finished one", async () => {
+        const times = { startedAt: Date.now() - 65000, lastOutputAt: Date.now() - 12000 };
+        const running = enterHarness("running", true, times);
+        assert.match(running.render(), /· 1m 05s \/ 12s/, "the header lost the running job's idle time");
+        await running.shut();
+        const finished = enterHarness("done", true, times);
+        assert.doesNotMatch(finished.render(), /idle/, "a finished job showed idle time");
+        await finished.shut();
     });
 });
