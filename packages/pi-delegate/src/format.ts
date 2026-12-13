@@ -348,7 +348,7 @@ export function jobLine(info: { description?: string } & UsageInfo, elapsedMs: n
     return [info.description?.trim(), usageStats(info, elapsedMs)].filter(Boolean).join(" · ");
 }
 
-/** The idle time of a running job after a slash, ` / 45s`, in the caller's muted text; empty otherwise, so a finished or restored job shows elapsed time alone. */
+/** ` / 45s` for a running job, for the caller's muted text; empty for a finished or restored job. */
 export function idleSegment(job: { status: JobStatus; lastOutputAt?: number }, now = Date.now()): string {
     return job.status === "running" && typeof job.lastOutputAt === "number"
         ? ` / ${formatDuration(now - job.lastOutputAt)}`

@@ -17,7 +17,7 @@ export type InspectJob = {
     contextWindow?: number;
     startedAt: number;
     endedAt?: number;
-    /** When the child was last active in any way (thinking included); absent on jobs restored from older sessions. */
+    /** Absent on jobs restored from sessions that predate the idle clock. */
     lastOutputAt?: number;
     status: JobStatus;
     /** The child's transcript, kept in memory only: its session file is the source of truth. */

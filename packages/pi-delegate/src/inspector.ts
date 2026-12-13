@@ -112,9 +112,7 @@ class ToolRow implements Component {
         const expanded = this.expanded();
         const full = expanded ? this.output : undefined;
         const detail = toolCallDetail(this.name, this.args, expanded);
-        // An expanded shell call's detail is the whole command, so the name gets its own row and each
-        // command line goes under it instead of repeating the first line in the call row; a finished
-        // call's result preview (collapsed) or full output (expanded) follows these lines as before.
+        // The name gets its own row so the first command line is not repeated under it.
         const lines = detail.includes("\n") ? detail.split("\n") : undefined;
         const text = toolLines(theme, this.name, lines ? "" : detail, full ? undefined : this.result, this.error)
             .flatMap((line, index) => {
