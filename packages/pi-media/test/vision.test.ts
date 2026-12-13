@@ -8,6 +8,7 @@ const handlers: Record<string, any> = {};
 const tools: Record<string, any> = {};
 const notifications: { message: string; type?: string }[] = [];
 const described: { model: any; context: any; options: any }[] = [];
+const usages: any[] = [];
 const activeTools = ["read", "image_generate", "speech_generate"];
 
 index({
@@ -16,6 +17,7 @@ index({
     getSettings,
     getActiveTools: () => [...activeTools],
     setActiveTools: (names: string[]) => activeTools.splice(0, activeTools.length, ...names),
+    appendUsage: (record: any) => usages.push(record),
 } as any);
 const context = handlers.context;
 
@@ -60,7 +62,19 @@ function visionCtx({ input = ["text"], find, reply }: VisionOptions = {}) {
                         reply ??
                         (async (answered: any, asked: any, options: any) => {
                             described.push({ model: answered, context: asked, options });
-                            return { content: [{ type: "text", text: `desc-${asked.messages[0].content[0].data}` }] };
+                            return {
+                                content: [{ type: "text", text: `desc-${asked.messages[0].content[0].data}` }],
+                                provider: answered.provider,
+                                model: answered.id,
+                                usage: {
+                                    input: 10,
+                                    output: 5,
+                                    cacheRead: 0,
+                                    cacheWrite: 0,
+                                    totalTokens: 15,
+                                    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+                                },
+                            };
                         })
                     )(model, request, options),
             }),
@@ -83,6 +97,7 @@ function failingVision() {
 beforeEach(() => {
     notifications.length = 0;
     described.length = 0;
+    usages.length = 0;
 });
 
 afterAll(cleanupTempDirs);
@@ -134,6 +149,21 @@ describe("vision handoff", () => {
         assert.ok(described[0].context.systemPrompt.includes("exhaustively"));
         assert.deepEqual(described[0].context.messages[0].content, [image("aGk=")]);
         assert.deepEqual(described[0].options, { signal: undefined, sessionId: "s1" });
+        assert.deepEqual(usages, [
+            {
+                kind: "vision",
+                provider: "anthropic",
+                model: "v",
+                usage: {
+                    input: 10,
+                    output: 5,
+                    cacheRead: 0,
+                    cacheWrite: 0,
+                    totalTokens: 15,
+                    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+                },
+            },
+        ]);
     });
 
     it("describes each image only once", async () => {
@@ -142,6 +172,8 @@ describe("vision handoff", () => {
         const first = await context({ messages: cached() }, visionCtx());
         const second = await context({ messages: cached() }, visionCtx());
         assert.equal(described.length, 1);
+        // The cached description must not record the same call's usage twice.
+        assert.equal(usages.length, 1);
         assert.deepEqual(second, first);
     });
 

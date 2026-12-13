@@ -86,6 +86,24 @@ const failed = (reason: "error" | "aborted" = "error"): AssistantMessageEvent =>
     error: message(reason, reason),
 });
 
+/** An error before output whose provider already reported usage, like Anthropic after message_start. */
+const failedWithUsage = (provider: string, id: string, input: number): AssistantMessageEvent => ({
+    type: "error",
+    reason: "error",
+    error: {
+        ...message(id, "error"),
+        provider,
+        usage: {
+            input,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: input,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+    },
+});
+
 /** Exactly what pi-ai's anthropic provider pushes for a 429: one error event, no start. */
 const rateLimited = (): AssistantMessageEvent => ({
     type: "error",
@@ -129,11 +147,13 @@ function start(
     const providers = new Map<string, any>();
     const handlers = new Map<string, Array<(event: any, ctx: any) => any>>();
     const selected: Model<any>[] = [];
+    const usage: any[] = [];
     const pi: any = {
         on: (event: string, handler: (event: any, ctx: any) => any) =>
             handlers.set(event, [...(handlers.get(event) ?? []), handler]),
         registerProvider: (name: string, config: any) => providers.set(name, config),
         setModel: async (entry: Model<any>) => void selected.push(entry),
+        appendUsage: (record: any) => void usage.push(record),
     };
     const calls: Array<{ member: Model<any>; options: SimpleStreamOptions | undefined }> = [];
     const registry = {
@@ -172,7 +192,7 @@ function start(
             },
         );
     }
-    return { provider: providers.get("combo"), calls, notifications, models, selected };
+    return { provider: providers.get("combo"), calls, notifications, models, selected, usage };
 }
 
 const PROVIDER = "combo";
@@ -603,6 +623,8 @@ describe("pi-combos", () => {
         assert.equal(registered.maxTokens, 4000);
         assert.deepEqual(registered.input, ["text"]);
         assert.equal(registered.reasoning, true);
+        // Ranked below real models, so fuzzy search prefers a member over the combo.
+        assert.equal(registered.rank, 1);
     });
 
     it("keeps the thinking level of a reasoning combo at load time", () => {
@@ -610,6 +632,60 @@ describe("pi-combos", () => {
         const [pending] = provider.models as ProviderModelConfig[];
         assert.ok(getSupportedThinkingLevels(pending as any).includes("high"));
         assert.ok(getSupportedThinkingLevels(pending as any).includes("max"));
+        assert.equal(pending.rank, 1);
+    });
+
+    it("records a dropped member's usage, but not the forwarded final error's", async () => {
+        const dropped = start(
+            { smart: ["anthropic/flaky", "openai/ok"] },
+            [model("anthropic", "flaky"), model("openai", "ok")],
+            { flaky: [failedWithUsage("anthropic", "flaky", 10)], ok: replied("ok") },
+        );
+        assert.ok(dropped.provider, "combo provider registered");
+        assert.equal((await send(dropped.provider, {})).result.model, "ok");
+        assert.deepEqual(dropped.usage, [
+            {
+                kind: "combo",
+                provider: "anthropic",
+                model: "flaky",
+                usage: {
+                    input: 10,
+                    output: 0,
+                    cacheRead: 0,
+                    cacheWrite: 0,
+                    totalTokens: 10,
+                    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+                },
+            },
+        ]);
+
+        // Every member fails: the last error is forwarded as the message pi records, so only the
+        // dropped first member is appended; appending both would count the final error twice.
+        const allFailed = start(
+            { smart: ["anthropic/flaky", "openai/down"] },
+            [model("anthropic", "flaky"), model("openai", "down")],
+            {
+                flaky: [failedWithUsage("anthropic", "flaky", 10)],
+                down: [failedWithUsage("openai", "down", 20)],
+            },
+        );
+        assert.ok(allFailed.provider, "combo provider registered");
+        assert.equal((await send(allFailed.provider, {})).result.stopReason, "error");
+        assert.deepEqual(
+            allFailed.usage.map(({ provider, model, kind }: any) => [provider, model, kind]),
+            [["anthropic", "flaky", "combo"]],
+        );
+    });
+
+    it("records nothing for a dropped member that reported no usage", async () => {
+        const { provider, usage } = start(
+            { smart: ["anthropic/flaky", "openai/ok"] },
+            [model("anthropic", "flaky"), model("openai", "ok")],
+            { flaky: [rateLimited()], ok: replied("ok") },
+        );
+        assert.ok(provider, "combo provider registered");
+        assert.equal((await send(provider, {})).result.model, "ok");
+        assert.deepEqual(usage, []);
     });
 
     it("keeps high, and max only when a member supports it", () => {

@@ -39,7 +39,7 @@ Monorepo of pi extensions. Each `packages/<name>/` is published to npm on its ow
 - `content` is what the model reads; `details` is what the renderer reads. Render from `details` and keep `content` stable.
 - Reuse pi's rendering. pi resolves `renderCall` and `renderResult` per slot: omit `renderCall` for the default `name key=value` line, omit `renderResult` for text with a 10-line cap, the expand hint and error styling. Write a renderer only for a genuinely custom view.
 - Overriding a built-in tool name (pi-hashline's `read`/`grep`/`edit`) inherits the built-in renderer for any slot you omit.
-- `formatToolCallWithArgs` and `getTextOutput` are not exported. Usable: `getMarkdownTheme`, `truncateToVisualLines`, and `context.keyHint` for hints.
+- `formatToolCallWithArgs` and `getTextOutput` are not exported. Usable: `getMarkdownTheme`, `truncateToVisualLines`, `context.keyHint` for hints, and `rawKeyHint` outside a render context.
 - A "more lines" hint must match pi's string exactly: `` `${theme.fg("muted", `... (${n} more lines,`)} ${context.keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}` ``.
 
 ## Publishing

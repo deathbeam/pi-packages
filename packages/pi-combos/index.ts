@@ -13,7 +13,7 @@ import {
     getSupportedThinkingLevels,
     isRetryableAssistantError,
 } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ModelRegistry, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ModelRegistry, ProviderModelConfig, UsageRecord } from "@earendil-works/pi-coding-agent";
 import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
 
 type Cooldown = { failures: number; until: number };
@@ -69,6 +69,8 @@ function comboModel(name: string, members: Model<Api>[]): ProviderModelConfig {
     return {
         id: name,
         name,
+        // Lower rank sorts first: search and fuzzy --model prefer a real member over the combo.
+        rank: 1,
         input: members[0].input.filter((input) => members.every((member) => member.input.includes(input))),
         cost: members[0].cost,
         reasoning: members.some((member) => member.reasoning),
@@ -85,6 +87,7 @@ function pendingModel(name: string): ProviderModelConfig {
     return {
         id: name,
         name,
+        rank: 1,
         input: ["text"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         reasoning: true,
@@ -125,6 +128,7 @@ async function pipe(
     registry: ModelRegistry,
     context: TranscriptContext,
     options: SimpleStreamOptions,
+    appendUsage: (record: UsageRecord) => void,
 ): Promise<void> {
     const cooling = (model: Model<Api>) => (cooldowns.get(memberKey(model))?.until ?? 0) > Date.now();
     const failures: Array<{ model: Model<Api>; event: ErrorEvent }> = [];
@@ -135,6 +139,23 @@ async function pipe(
             failures: count,
             until: Date.now() + Math.min(COOLDOWN_MS * 2 ** (count - 1), MAX_COOLDOWN_MS),
         });
+    };
+    // A dropped failure never reaches pi as a message, so its usage would vanish; the one failure
+    // forwarded at the end is recorded by pi as that message, so it is excluded here.
+    const recordDropped = (except?: ErrorEvent) => {
+        for (const { event } of failures) {
+            if (event === except) continue;
+            const { provider, model, usage } = event.error;
+            if (
+                usage.input ||
+                usage.output ||
+                usage.cacheRead ||
+                usage.cacheWrite ||
+                usage.totalTokens ||
+                usage.cost.total
+            )
+                appendUsage({ kind: "combo", provider, model, usage });
+        }
     };
     let failure: ErrorEvent | undefined;
     const ordered = [...members.filter((member) => !cooling(member)), ...members.filter(cooling)];
@@ -160,13 +181,16 @@ async function pipe(
                     if (start) out.push(start);
                 }
                 out.push(event);
-                if (event.type === "done") return out.end(event.message);
-                if (event.type === "error") return out.end(event.error);
+                if (event.type === "done" || event.type === "error") {
+                    recordDropped();
+                    return out.end(event.type === "done" ? event.message : event.error);
+                }
             }
         } catch (error) {
             const event = failedEvent(member, error, options.signal?.aborted ? "aborted" : "error");
             // Output already reached pi, or the user aborted: nothing to fall back from.
             if (started || event.reason === "aborted") {
+                recordDropped();
                 out.push(event);
                 return out.end(event.error);
             }
@@ -180,8 +204,9 @@ async function pipe(
         // one on cooldown whose error is final.
         const retryable = failures.find(({ event }) => isRetryableAssistantError(event.error));
         if (retryable) failure = retryable.event;
+        const selected = failure;
         // Otherwise name them all: a member on cooldown is tried last, so its known error would hide the fresh one.
-        else if (failures.length > 1)
+        if (!retryable && failures.length > 1)
             failure = {
                 ...failure,
                 error: {
@@ -191,6 +216,7 @@ async function pipe(
                         .join("; ")}`,
                 },
             };
+        recordDropped(selected);
         out.push(failure);
     }
     out.end(failure?.error);
@@ -216,7 +242,7 @@ export default function (pi: ExtensionAPI) {
                 // Drop the combo's own credentials so each member resolves its own.
                 const { apiKey: _apiKey, headers: _headers, env: _env, ...rest } = options ?? {};
                 const out = createAssistantMessageEventStream();
-                void pipe(out, members, cooldowns, registry, context, rest);
+                void pipe(out, members, cooldowns, registry, context, rest, (record) => pi.appendUsage?.(record));
                 return out;
             },
         });

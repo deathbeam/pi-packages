@@ -964,6 +964,33 @@ describe("non-message usage entries", () => {
         assert.equal(summarize(parsed).requests, 3);
     });
 
+    it("counts a combo's recorded failed-member usage once beside the answering message", async () => {
+        const stamp = new Date(at("2025-01-02")).toISOString();
+        const { sessions } = sessionTree([
+            // pi-combos appends this for a member that failed before output; the answering member's
+            // own message below carries its usage separately, so the two must not merge or double.
+            JSON.stringify({
+                type: "usage",
+                timestamp: stamp,
+                kind: "combo",
+                provider: "anthropic",
+                model: "flaky",
+                usage: messageUsage({ input: 10, cost: { total: 0.01 } }),
+            }),
+            messageLine("openai", "ok", daysAgo(0), messageUsage({ input: 100, cost: { total: 0.5 } })),
+        ]);
+        const parsed = await collectUsage(sessions);
+        assert.deepEqual(
+            parsed.map((record) => [record.provider, record.model, record.cost, record.requests]),
+            [
+                ["anthropic", "flaky", 0.01, 1],
+                ["openai", "ok", 0.5, 1],
+            ],
+        );
+        assert.equal(summarize(parsed).requests, 2);
+        assert.equal(summarize(parsed).stats.cost, 0.51);
+    });
+
     it("does not attribute an error tool result to a summaries record", async () => {
         const stamp = new Date(at("2025-01-02")).toISOString();
         const { sessions } = sessionTree([

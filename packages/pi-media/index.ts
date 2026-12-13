@@ -3,7 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Container, Spacer, TruncatedText } from "@earendil-works/pi-tui";
 import { cappedRows, dropNullOptionals, markdownRows } from "@deathbeam/pi-shared";
 import { Type } from "typebox";
-import { checkOutputPath, saveMedia, splitModel, writeMedia } from "./src/generate.ts";
+import { checkOutputPath, saveMedia, splitModel, writeMedia, type GeneratedMedia } from "./src/generate.ts";
 import { generateImages, imageKey, readInputImage } from "./src/images.ts";
 import { generateSpeech } from "./src/speech.ts";
 
@@ -40,7 +40,12 @@ export function mediaSettings(settings: object): MediaSettings {
     };
 }
 
-function describeImage(ctx: ExtensionContext, model: Model<Api>, block: ImageContent): Promise<string> {
+function describeImage(
+    pi: ExtensionAPI,
+    ctx: ExtensionContext,
+    model: Model<Api>,
+    block: ImageContent,
+): Promise<string> {
     const key = imageKey(block);
     let description = descriptions.get(key);
     if (!description) {
@@ -52,6 +57,14 @@ function describeImage(ctx: ExtensionContext, model: Model<Api>, block: ImageCon
             )
             .result()
             .then((result) => {
+                // The vision call's usage sits on no session message, so record it or session totals miss it.
+                if (result.usage)
+                    pi.appendUsage({
+                        kind: "vision",
+                        provider: result.provider,
+                        model: result.model,
+                        usage: result.usage,
+                    });
                 if (result.stopReason === "error") throw new Error(result.errorMessage || "the vision model failed");
                 const text = result.content
                     .flatMap((block) => (block.type === "text" ? [block.text] : []))
@@ -80,6 +93,19 @@ function imageContentOf(message: unknown): any[] | undefined {
 /** Resolves a configured "provider/model-id" to the endpoint and credentials both generators take. */
 async function resolveModel(ctx: ExtensionContext, value: string) {
     const { provider, id } = splitModel(value);
+    // A registered image model is generated through pi's registry, which resolves its own auth; the synthesized endpoint and credentials below only serve ids pi has no image model for (and speech).
+    const imageModel = ctx.modelRegistry.getModelOfType("image", provider, id);
+    if (imageModel) {
+        return {
+            provider,
+            id,
+            api: imageModel.api,
+            baseUrl: imageModel.baseUrl,
+            apiKey: undefined,
+            headers: undefined,
+            imageModel,
+        };
+    }
     const providerModel = ctx.modelRegistry.getAll().find((model) => model.provider === provider);
     if (!providerModel) {
         throw new Error(`Provider "${provider}" is not known to pi; no model is registered for it.`);
@@ -95,6 +121,7 @@ async function resolveModel(ctx: ExtensionContext, value: string) {
         baseUrl: auth.baseUrl ?? providerConfig?.baseUrl ?? providerModel.baseUrl,
         apiKey: auth.apiKey,
         headers: auth.headers,
+        imageModel,
     };
 }
 
@@ -155,7 +182,7 @@ export default function (pi: ExtensionAPI) {
                     content.map(async (block) => {
                         const typed = block as { type?: unknown; text?: unknown };
                         if (typed.type === "image") {
-                            const description = await describeImage(ctx, model, block as ImageContent).catch(
+                            const description = await describeImage(pi, ctx, model, block as ImageContent).catch(
                                 (error: unknown) => {
                                     ctx.ui.notify(
                                         `Describing an image with ${settings.vision} failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -204,7 +231,8 @@ export default function (pi: ExtensionAPI) {
             ),
             size: Type.Optional(
                 Type.String({
-                    description: 'Optional size hint, e.g. "1024x1024". Ignored by providers without a size knob.',
+                    description:
+                        'Optional size hint, e.g. "2K" or "1024x1024". Ignored by providers without a size knob.',
                 }),
             ),
             path: Type.Optional(
@@ -228,13 +256,40 @@ export default function (pi: ExtensionAPI) {
             if (params.path) checkOutputPath(ctx.cwd, params.path);
 
             const images = (params.image ?? []).map((path) => readInputImage(ctx.cwd, path));
-            const generated = await generateImages({
-                ...model,
-                prompt: params.prompt,
-                size: params.size,
-                images,
-                signal,
-            });
+            let generated: GeneratedMedia[];
+            if (model.imageModel) {
+                // Any model pi knows as an image model goes through pi's registry, which resolves auth and dispatches on the model's own api; the transports below only serve ids pi has no image model for.
+                const result = await ctx.modelRegistry.generateImages(
+                    model.imageModel,
+                    { input: [{ type: "text", text: params.prompt }, ...images] },
+                    {
+                        signal,
+                        size: params.size,
+                        sessionId: ctx.sessionManager.getSessionId(),
+                    },
+                );
+                // pi-ai parses usage before reporting an error, so record it first: a failed call is still paid.
+                if (result.usage)
+                    pi.appendUsage({
+                        kind: "image",
+                        provider: result.provider,
+                        model: result.model,
+                        usage: result.usage,
+                    });
+                if (result.stopReason !== "stop") throw new Error(result.errorMessage || "Image generation failed");
+                generated = result.output.flatMap((block) =>
+                    block.type === "image" ? [{ data: block.data, mimeType: block.mimeType }] : [],
+                );
+                if (generated.length === 0) throw new Error("Image generation returned no images");
+            } else {
+                generated = await generateImages({
+                    ...model,
+                    prompt: params.prompt,
+                    size: params.size,
+                    images,
+                    signal,
+                });
+            }
             if (params.path && generated.length > 1) {
                 throw new Error(`image_generate returned ${generated.length} images; "path" needs exactly one`);
             }

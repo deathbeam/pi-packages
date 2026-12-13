@@ -39,7 +39,7 @@ export function imageKey(block: ImageContent): string {
 }
 
 export async function generateImages(options: ImageOptions): Promise<GeneratedMedia[]> {
-    // OpenRouter has no /images/generations endpoint under any base; image generation only works through chat/completions with modalities, hence the fixed URL.
+    // Fallback for ids pi has no registered image model for (registered ones go through pi's registry in index.ts): guess the wire shape from the provider — OpenRouter chat/completions, Google generateContent, else the OpenAI images endpoints.
     if (options.provider === "openrouter") return openrouterImages(options);
     if (options.api === "google-generative-ai") return googleImages(options);
     return openaiImages(options);

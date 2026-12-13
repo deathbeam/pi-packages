@@ -28,7 +28,9 @@ Optional `media` settings live in `~/.pi/agent/settings.json` or `.pi/settings.j
 
 - `vision` is the `provider/model-id` used to describe images when the current model cannot see them. Images stay
   undescribed when unset.
-- `generateImage` is the `provider/model-id` used by `image_generate`. The tool is available only when set.
+- `generateImage` is the `provider/model-id` used by `image_generate`: any image model registered with pi, whatever provider
+  serves it, or an unregistered id served by its provider's image endpoint (OpenAI-compatible, Google, or OpenRouter). The
+  tool is available only when set.
 - `generateSpeech` is the `provider/model-id` used by `speech_generate`: any provider serving the OpenAI speech
   API (OpenAI, LiteLLM, Kokoro, speaches, OpenRouter), or `mistral`. The tool is available only when set.
 - `outputDir` is where generated files are saved. Defaults to `.pi/media`.
@@ -40,7 +42,8 @@ Optional `media` settings live in `~/.pi/agent/settings.json` or `.pi/settings.j
 | `image_generate`  | Generates images from a prompt, or edits them | `prompt`, `image[]` (input files), `size`, `path`                            |
 | `speech_generate` | Reads text aloud into an audio file           | `input`, `voice`, `format` (mp3, wav, opus, flac, aac, pcm), `speed`, `path` |
 
-Files land under `outputDir` unless `path` names a file inside the working directory.
+Files land under `outputDir` unless `path` names a file inside the working directory. `size` reaches providers that accept
+one.
 
 ## Development
 

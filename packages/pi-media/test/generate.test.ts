@@ -11,6 +11,7 @@ const project = tempDir("pi-media-project-");
 const tools: Record<string, any> = {};
 const realFetch = globalThis.fetch;
 let requests: { url: string; init: any }[] = [];
+const usages: any[] = [];
 
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const pngB64 = png.toString("base64");
@@ -43,11 +44,36 @@ function modelRegistry(model: any, headers: Record<string, string> = {}) {
         getAll: () => [model],
         getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "secret", headers }),
         getRegisteredProviderConfig: () => undefined,
+        getModelOfType: () => undefined,
+    };
+}
+
+/** A registry whose one registered image model is `imageModel`; generation is stubbed by `generateImagesImpl`. */
+function imageRegistry(imageModel: any, generateImagesImpl: any) {
+    return {
+        getAll: () => [
+            {
+                provider: imageModel.provider,
+                id: "chat-1",
+                api: "openai-completions",
+                baseUrl: "https://chat.example/v1",
+            },
+        ],
+        getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "secret", headers: {} }),
+        getRegisteredProviderConfig: () => undefined,
+        getModelOfType: (type: string, provider: string, id: string) =>
+            type === "image" && provider === imageModel.provider && id === imageModel.id ? imageModel : undefined,
+        generateImages: generateImagesImpl,
     };
 }
 
 function context(model: any = openaiModel, registry: any = modelRegistry(model)) {
-    return { cwd: project, ui: { notify: () => {} }, modelRegistry: registry };
+    return {
+        cwd: project,
+        ui: { notify: () => {} },
+        modelRegistry: registry,
+        sessionManager: { getSessionId: () => "session-1" },
+    };
 }
 
 /** Stubs fetch with a queue of responses; a function is called and its Response returned as-is. */
@@ -73,9 +99,17 @@ function lastRequest() {
     return requests.at(-1)!;
 }
 
-index({ on: () => {}, registerTool: (tool: any) => (tools[tool.name] = tool), getSettings } as any);
+index({
+    on: () => {},
+    registerTool: (tool: any) => (tools[tool.name] = tool),
+    getSettings,
+    appendUsage: (record: any) => usages.push(record),
+} as any);
 
-beforeEach(() => setMedia(openaiSettings));
+beforeEach(() => {
+    setMedia(openaiSettings);
+    usages.length = 0;
+});
 
 afterEach(() => {
     globalThis.fetch = realFetch;
@@ -116,6 +150,7 @@ describe("image_generate", () => {
             ],
             getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "secret", headers: {} }),
             getRegisteredProviderConfig: () => ({ api: "openai-completions", baseUrl: "https://api.inferhub.dev/v1" }),
+            getModelOfType: () => undefined,
         };
         await generateImage({ prompt: "a cat" }, [{ data: [{ b64_json: pngB64 }] }], context(openaiModel, registry));
         assert.equal(lastRequest().url, "https://api.inferhub.dev/v1/images/generations");
@@ -164,6 +199,7 @@ describe("image_generate", () => {
             getAll: () => [openaiModel],
             getApiKeyAndHeaders: async () => ({ ok: false, error: "no credential for inferhub" }),
             getRegisteredProviderConfig: () => undefined,
+            getModelOfType: () => undefined,
         };
         await assert.rejects(generateImage({ prompt: "x" }, [], context(openaiModel, registry)), /no credential/);
     });
@@ -215,7 +251,7 @@ describe("image_generate", () => {
         assert.deepEqual(result.content[1], { type: "image", data: pngB64, mimeType: "image/png" });
     });
 
-    it("posts OpenRouter requests to chat completions with modalities", async () => {
+    it("posts unregistered OpenRouter models to chat completions with modalities", async () => {
         setMedia(openrouterSettings);
         writeFileSync(join(project, "in.png"), png);
         await generateImage(
@@ -238,6 +274,188 @@ describe("image_generate", () => {
             ],
             modalities: ["image", "text"],
         });
+    });
+
+    it("delegates a registered image model to pi's generateImages and records its usage", async () => {
+        setMedia({ generateImage: "radius/flux-3-image", outputDir: "out" });
+        writeFileSync(join(project, "in.png"), png);
+        const imageModel = {
+            provider: "radius",
+            id: "flux-3-image",
+            api: "pi-image",
+            baseUrl: "https://radius.example/v1",
+            type: "image",
+            input: ["text", "image"],
+            output: ["image"],
+        };
+        const usage = {
+            input: 3,
+            output: 4,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 7,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.05, totalFromProvider: true },
+        };
+        const calls: any[] = [];
+        const registry = imageRegistry(imageModel, async (model: any, inputContext: any, options: any) => {
+            calls.push({ model, context: inputContext, options });
+            return {
+                provider: "radius",
+                model: model.id,
+                output: [{ type: "image", data: pngB64, mimeType: "image/png" }],
+                stopReason: "stop",
+                usage,
+            };
+        });
+        const result = await generateImage(
+            { prompt: "a cat", image: ["in.png"], size: "1.5K" },
+            [],
+            context(imageModel, registry),
+        );
+        // Delegation replaces the fetch path entirely; editing rides along as an image input block.
+        assert.equal(requests.length, 0);
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].model, imageModel);
+        assert.deepEqual(calls[0].context, {
+            input: [
+                { type: "text", text: "a cat" },
+                { type: "image", data: pngB64, mimeType: "image/png" },
+            ],
+        });
+        assert.equal(calls[0].options.size, "1.5K");
+        assert.equal(calls[0].options.sessionId, "session-1");
+        assert.deepEqual(usages, [{ kind: "image", provider: "radius", model: "flux-3-image", usage }]);
+        assert.deepEqual(readFileSync(join(project, result.details.paths[0])), png);
+    });
+
+    it("delegates any registered image model and forwards pixel sizes unchanged", async () => {
+        setMedia({ generateImage: "media/image-v1", outputDir: "out" });
+        const imageModel = {
+            provider: "media",
+            id: "image-v1",
+            api: "media-images",
+            baseUrl: "https://media.example/v1",
+            type: "image",
+            input: ["text", "image"],
+            output: ["image", "text"],
+        };
+        const calls: any[] = [];
+        const registry = imageRegistry(imageModel, async (model: any, inputContext: any, options: any) => {
+            calls.push({ model, context: inputContext, options });
+            return {
+                provider: "media",
+                model: model.id,
+                output: [
+                    { type: "text", text: "here you go" },
+                    { type: "image", data: pngB64, mimeType: "image/png" },
+                ],
+                stopReason: "stop",
+            };
+        });
+        const result = await generateImage({ prompt: "a cat", size: "1024x1024" }, [], context(imageModel, registry));
+        assert.equal(requests.length, 0);
+        assert.equal(calls[0].model, imageModel);
+        assert.equal(calls[0].options.size, "1024x1024");
+        assert.equal(calls[0].options.sessionId, "session-1");
+        // No usage reported, so nothing is recorded; text blocks are dropped, images still save.
+        assert.deepEqual(usages, []);
+        assert.deepEqual(result.content[1], { type: "image", data: pngB64, mimeType: "image/png" });
+    });
+
+    it("surfaces a delegated error and still records its usage", async () => {
+        setMedia({ generateImage: "media/image-v1", outputDir: "out" });
+        const imageModel = {
+            provider: "media",
+            id: "image-v1",
+            api: "media-images",
+            baseUrl: "https://media.example/v1",
+            type: "image",
+            input: ["text", "image"],
+            output: ["image"],
+        };
+        const registry = imageRegistry(imageModel, async () => ({
+            provider: "media",
+            model: imageModel.id,
+            output: [],
+            stopReason: "error",
+            errorMessage: "model not found",
+            usage: { input: 3 },
+        }));
+        await assert.rejects(generateImage({ prompt: "x" }, [], context(imageModel, registry)), /model not found/);
+        assert.deepEqual(usages, [{ kind: "image", provider: "media", model: imageModel.id, usage: { input: 3 } }]);
+    });
+
+    it("fails when a delegated result holds no images", async () => {
+        setMedia({ generateImage: "media/image-v1", outputDir: "out" });
+        const imageModel = {
+            provider: "media",
+            id: "image-v1",
+            api: "media-images",
+            baseUrl: "https://media.example/v1",
+            type: "image",
+            input: ["text"],
+            output: ["image", "text"],
+        };
+        const registry = imageRegistry(imageModel, async () => ({
+            provider: "media",
+            model: imageModel.id,
+            output: [{ type: "text", text: "nope" }],
+            stopReason: "stop",
+        }));
+        await assert.rejects(generateImage({ prompt: "x" }, [], context(imageModel, registry)), /returned no images/);
+    });
+
+    it("delegates a registered image model whose provider has no chat models", async () => {
+        setMedia({ generateImage: "media/image-v1", outputDir: "out" });
+        const imageModel = {
+            provider: "media",
+            id: "image-v1",
+            api: "media-images",
+            baseUrl: "https://media.example/v1",
+            type: "image",
+            input: ["text", "image"],
+            output: ["image"],
+        };
+        const registry = imageRegistry(imageModel, async () => ({
+            provider: "media",
+            model: imageModel.id,
+            output: [{ type: "image", data: pngB64, mimeType: "image/png" }],
+            stopReason: "stop",
+        }));
+        registry.getAll = () => [];
+        const result = await generateImage({ prompt: "a cat" }, [], context(imageModel, registry));
+        assert.equal(requests.length, 0);
+        assert.deepEqual(result.content[1], { type: "image", data: pngB64, mimeType: "image/png" });
+    });
+
+    it("uses a registered image model even when the chat sibling's auth fails", async () => {
+        setMedia({ generateImage: "media/image-v1", outputDir: "out" });
+        const imageModel = {
+            provider: "media",
+            id: "image-v1",
+            api: "media-images",
+            baseUrl: "https://media.example/v1",
+            type: "image",
+            input: ["text", "image"],
+            output: ["image"],
+        };
+        const calls: any[] = [];
+        const registry = imageRegistry(imageModel, async (model: any, inputContext: any, options: any) => {
+            calls.push({ model, context: inputContext, options });
+            return {
+                provider: "media",
+                model: model.id,
+                output: [{ type: "image", data: pngB64, mimeType: "image/png" }],
+                stopReason: "stop",
+            };
+        });
+        // The registry's chat sibling has no credentials; the image model's own auth must not be gated on it.
+        registry.getApiKeyAndHeaders = async () => ({ ok: false, error: "no credential for media chat" }) as any;
+        const result = await generateImage({ prompt: "a cat" }, [], context(imageModel, registry));
+        assert.equal(requests.length, 0);
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].model, imageModel);
+        assert.deepEqual(result.content[1], { type: "image", data: pngB64, mimeType: "image/png" });
     });
 
     it("fails when the provider returns no image data", async () => {
