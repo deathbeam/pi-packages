@@ -76,6 +76,9 @@ function toModel(card: ModelCard): Model<"mistral-conversations"> {
         input: card.capabilities?.vision === true ? ["text", "image"] : ["text"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         reasoning: card.capabilities?.reasoning === true,
+        // pi sends prompt_mode to a reasoning model without a level map, which Mistral 5 rejects; it takes reasoning_effort.
+        thinkingLevelMap:
+            card.capabilities?.reasoning === true ? { off: "none", low: "low", high: "high", max: "max" } : undefined,
         contextWindow: card.max_context_length,
         // Mistral publishes no output limit; hosted models such as GLM stop at 128k.
         maxTokens: Math.min(card.max_context_length, 131072),
