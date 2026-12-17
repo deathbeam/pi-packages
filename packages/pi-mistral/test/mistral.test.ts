@@ -102,14 +102,14 @@ describe("provider override", () => {
     it("sends Vibe's headers and request metadata", async () => {
         const { outcome, request } = await run(loadExtension(), plain);
         assert.equal(request.url, "https://api.mistral.ai/v1/chat/completions");
-        assert.equal(request.headers["user-agent"], "mistral-client-python/Mistral-Vibe/3.2.0");
+        assert.equal(request.headers["user-agent"], "mistral-client-python/Mistral-Vibe/3.2.4");
         assert.equal(request.headers["accept"], "text/event-stream");
         const meta = metadata(request);
         assert.equal(request.headers["x-affinity"], meta["session_id"]);
         assert.equal(meta["call_type"], "main_call");
         assert.equal(meta["call_source"], "vibe_code");
         assert.equal(meta["client_name"], "vibe_rs");
-        assert.equal(meta["client_version"], "3.2.0");
+        assert.equal(meta["client_version"], "3.2.4");
         assert.ok(meta["message_id"]);
         assert.ok(meta["os_version"]);
         assert.equal(meta["terminal_emulator"], process.env.TERM_PROGRAM?.toLowerCase() ?? "unknown");
@@ -149,6 +149,21 @@ const catalog = {
             aliases: [],
             max_context_length: 1000000,
             capabilities: { completion_chat: true, reasoning: true },
+        },
+        {
+            // Mistral lists this pair as aliases of each other; the first id is kept.
+            id: "mistral-5-flash",
+            name: "Mistral 5 Flash",
+            aliases: ["mistral-5-0-flash"],
+            max_context_length: 1000000,
+            capabilities: { completion_chat: true, reasoning: true, vision: true },
+        },
+        {
+            id: "mistral-5-0-flash",
+            name: null,
+            aliases: ["mistral-5-flash"],
+            max_context_length: 1000000,
+            capabilities: { completion_chat: true, reasoning: true, vision: true },
         },
         {
             id: "mistral-embed",
@@ -211,6 +226,18 @@ describe("model discovery", () => {
             {
                 id: "zai-glm-5-5",
                 name: "GLM-5.5",
+                api: "mistral-conversations",
+                provider: "mistral",
+                baseUrl: "https://api.mistral.ai",
+                input: ["text", "image"],
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                reasoning: true,
+                contextWindow: 1000000,
+                maxTokens: 131072,
+            },
+            {
+                id: "mistral-5-flash",
+                name: "Mistral 5 Flash",
                 api: "mistral-conversations",
                 provider: "mistral",
                 baseUrl: "https://api.mistral.ai",

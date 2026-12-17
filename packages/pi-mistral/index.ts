@@ -17,7 +17,7 @@ type ModelCard = {
 const API = "mistral-conversations";
 const BASE_URL = "https://api.mistral.ai";
 const CLI_NAME = "vibe_rs";
-const CLI_VERSION = "3.2.0";
+const CLI_VERSION = "3.2.4";
 const CALL_SOURCE = "vibe_code";
 // shortcut: every call reads as a turn's first, since pi exposes no per-turn completion count; upgrade when it does.
 const CALL_TYPE = "main_call";
@@ -92,17 +92,15 @@ async function fetchUnknownModels(
         apiKey: key,
         signal,
     });
-    // Alias ids such as mistral-large-latest are listed as separate entries; keep canonical ids only.
-    const aliases = new Set(cards.flatMap((card) => (card.aliases ?? []).filter((alias) => alias !== card.id)));
+    const taken = new Set(known);
     return cards
-        .filter(
-            (card) =>
-                typeof card.id === "string" &&
-                typeof card.max_context_length === "number" &&
-                card.capabilities?.completion_chat === true &&
-                !aliases.has(card.id) &&
-                !known.has(card.id),
-        )
+        .filter((card) => {
+            if (typeof card.id !== "string" || typeof card.max_context_length !== "number") return false;
+            if (card.capabilities?.completion_chat !== true || taken.has(card.id)) return false;
+            // Mistral lists some pairs as aliases of each other (mistral-5-flash <-> mistral-5-0-flash), so the first one wins.
+            for (const id of [card.id, ...(card.aliases ?? [])]) taken.add(id);
+            return true;
+        })
         .map(toModel);
 }
 
