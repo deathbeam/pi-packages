@@ -1,0 +1,35 @@
+{
+  "name": "@deathbeam/pi-review",
+  "version": "0.0.1",
+  "description": "Minimal extension for reviewing changes in tuicr and sending the comments back to pi.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deathbeam/pi-packages.git",
+    "directory": "packages/pi-review"
+  },
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "tuicr",
+    "code-review"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "index.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  }
+}

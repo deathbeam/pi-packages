@@ -12,5 +12,6 @@
 - [@deathbeam/pi-opencode](packages/pi-opencode) - OpenCode models through the built-in `opencode` provider.
 - [@deathbeam/pi-plan](packages/pi-plan) - Structured plans with tasks, dependencies and a full-screen `/plan` inspector.
 - [@deathbeam/pi-retry](packages/pi-retry) - Built-in retry for every transient provider error, not only known ones.
+- [@deathbeam/pi-review](packages/pi-review) - `/review` opens tuicr on your changes and sends the comments back to pi.
 - [@deathbeam/pi-surplus](packages/pi-surplus) - Surplus Intelligence provider with a live model catalog.
 - [@deathbeam/pi-usage](packages/pi-usage) - `/usage` dashboard of token usage and cost per provider, model, and project.
