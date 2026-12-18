@@ -162,6 +162,9 @@ export function listPlans(root: string): PlanList {
             unreadable.push(file.slice(0, -5));
         }
     }
+    // Live work first; the sort is stable, so mtime order holds within each status.
+    const rank = { in_progress: 0, pending: 1, completed: 2 };
+    plans.sort((a, b) => rank[planStatus(a)] - rank[planStatus(b)]);
     return { plans, unreadable };
 }
 

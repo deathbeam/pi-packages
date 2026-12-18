@@ -419,6 +419,27 @@ describe("plan_list", () => {
         ]);
     });
 
+    it("ranks in-progress plans over pending over completed, whatever the mtime", async () => {
+        const setup_ = setup(project());
+        const dir = join(setup_.ctx.cwd, ".pi", "plans");
+        const ids = { done: "completed", idle: "pending", live: "in_progress" };
+        for (const [id, status] of Object.entries(ids)) {
+            await call(setup_, "plan", { plan: id, title: id, goal: "g", detail: "d" });
+            const file = join(dir, `${id}.json`);
+            const stored_ = JSON.parse(readFileSync(file, "utf8"));
+            stored_.tasks = [{ id: "t1", title: "t", goal: "g", detail: "d", status, dependsOn: [], notes: [] }];
+            writeFileSync(file, JSON.stringify(stored_));
+        }
+        utimesSync(join(dir, "done.json"), new Date(3000), new Date(3000));
+        utimesSync(join(dir, "idle.json"), new Date(2000), new Date(2000));
+        utimesSync(join(dir, "live.json"), new Date(1000), new Date(1000));
+
+        assert.deepEqual(
+            listPlans(setup_.ctx.cwd).plans.map((item) => item.id),
+            ["live", "idle", "done"],
+        );
+    });
+
     it("lists the named plan's tasks in that plan's order", async () => {
         const setup_ = setup(project());
         await create(setup_);

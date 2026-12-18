@@ -152,7 +152,7 @@ function listLines(d: PlanDetails, theme: Theme, width: number): string[] {
     ];
 }
 
-/** plan_list's result: the plan it names, or every plan in the mtime order the store returned. */
+/** plan_list's result: the plan it names, or every plan in the order the store returned (status, then newest write). */
 export function listView(
     result: ToolResult,
     options: { expanded: boolean },
