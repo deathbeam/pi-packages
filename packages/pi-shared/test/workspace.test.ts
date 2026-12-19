@@ -16,12 +16,17 @@ describe("workspace wiring", () => {
         const copies = Object.keys(lock.packages).filter(
             (path) => path.endsWith(`/node_modules/${SHARED}`) && path !== `node_modules/${SHARED}`,
         );
-        assert.deepEqual(copies, [], `a package installs its own ${SHARED}; its range must be \`*\``);
+        assert.deepEqual(
+            copies,
+            [],
+            `a package installs its own ${SHARED}; its range must be \`*\` or \`>=<version>\``,
+        );
     });
 
-    it("keeps every consumer on the latest, never on a pinned range", () => {
+    it("keeps every consumer updatable, never on a pinned range", () => {
         for (const [path, { dependencies }] of Object.entries(lock.packages)) {
-            if (dependencies?.[SHARED]) assert.equal(dependencies[SHARED], "*", path);
+            const range = dependencies?.[SHARED];
+            if (range) assert.ok(range === "*" || /^>=\d+\.\d+\.\d+$/.test(range), `${path}: ${range}`);
         }
     });
 });
