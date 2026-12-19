@@ -136,6 +136,20 @@ export function runChild(
                         onUpdate?.({ contextTokens, message });
                         return;
                     }
+                    // Compaction is not a message_end in the RPC stream: the summary arrives once on compaction_end.
+                    case "compaction_end": {
+                        if (event.result) {
+                            onUpdate?.({
+                                message: {
+                                    role: "compactionSummary",
+                                    summary: event.result.summary,
+                                    tokensBefore: event.result.tokensBefore,
+                                    timestamp: Date.now(),
+                                },
+                            });
+                        }
+                        return;
+                    }
                     case "agent_settled":
                         // A run the child aborted itself (an extension's abort or compaction) is not the task's answer.
                         finish(0, event.aborted ? new Error("Delegate run was aborted before it finished") : undefined);

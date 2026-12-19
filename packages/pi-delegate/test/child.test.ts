@@ -90,6 +90,42 @@ describe("runChild", () => {
         );
     });
 
+    // RPC compaction emits compaction_end, not a message_end, so the summary must be translated into a message.
+    it("records a compaction summary from compaction_end", async () => {
+        const compacting = fakeChild();
+        compacting.stdin.on("data", (chunk: Buffer) => {
+            const command = JSON.parse(chunk.toString());
+            if (command.type !== "prompt") return;
+            compacting.stdout.write(
+                `${JSON.stringify({ type: "response", id: command.id, command: "prompt", success: true })}\n`,
+            );
+            compacting.stdout.write(`${JSON.stringify({ type: "compaction_start", reason: "threshold" })}\n`);
+            compacting.stdout.write(
+                `${JSON.stringify({
+                    type: "compaction_end",
+                    reason: "threshold",
+                    result: { summary: "Earlier work summarized.", tokensBefore: 42000 },
+                    aborted: false,
+                    willRetry: false,
+                })}\n`,
+            );
+            compacting.stdout.write(
+                `${JSON.stringify({ type: "compaction_end", reason: "manual", aborted: true, willRetry: false })}\n`,
+            );
+            compacting.stdout.write(`${JSON.stringify({ type: "agent_settled" })}\n`);
+        });
+        const messages: any[] = [];
+        const run = runChild(compacting, "task", undefined, (update: any) => {
+            if (update.message) messages.push(update.message);
+        });
+        await run.done;
+        assert.equal(messages.length, 1, "an aborted compaction must not add a summary");
+        assert.equal(messages[0].role, "compactionSummary");
+        assert.equal(messages[0].summary, "Earlier work summarized.");
+        assert.equal(messages[0].tokensBefore, 42000);
+        assert.equal(typeof messages[0].timestamp, "number");
+    });
+
     // Inspectable assistant text must not be cut at the old 8 KiB ceiling.
     it("keeps long assistant text whole", async () => {
         const longText = "é" + "x".repeat(9000);

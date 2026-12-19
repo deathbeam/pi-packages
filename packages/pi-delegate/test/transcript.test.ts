@@ -59,7 +59,8 @@ describe("History", () => {
 describe("Transcript", () => {
     // A restored compacted transcript explains itself instead of starting mid-conversation.
     it("shows compaction summaries and hides display: false messages", () => {
-        const transcript = new Transcript(theme);
+        let expanded = false;
+        const transcript = new Transcript(theme, () => expanded);
         const restoredJob = jobEntry("compacted1", "done");
         restoredJob.messages.push({
             role: "compactionSummary",
@@ -76,7 +77,11 @@ describe("Transcript", () => {
         });
         transcript.sync(restoredJob.messages as any);
         const restoredText = transcript.window(80, undefined, 20).lines.join("\n");
-        assert.match(restoredText, /Earlier work summarized\./);
+        assert.match(restoredText, /Compacted from 1 tokens/);
+        assert.doesNotMatch(restoredText, /Earlier work summarized/, "collapsed like pi's chat");
+        expanded = true;
+        transcript.invalidate();
+        assert.match(transcript.window(80, undefined, 20).lines.join("\n"), /Earlier work summarized\./);
         assert.doesNotMatch(restoredText, /Recent sessions/, "display: false messages stay hidden like in pi's chat");
     });
 

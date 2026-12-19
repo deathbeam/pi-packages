@@ -1,5 +1,6 @@
 import {
     AssistantMessageComponent,
+    CompactionSummaryMessageComponent,
     type ExtensionAPI,
     type ExtensionCommandContext,
     getMarkdownTheme,
@@ -74,6 +75,26 @@ export class History {
         );
         const start = Math.min(top ?? Infinity, Math.max(0, all.length - height));
         return { lines: all.slice(start, start + height), start, total: all.length };
+    }
+}
+
+/** pi's compaction block, following the inspector's expand toggle instead of its own click state. */
+class CompactionRow implements Component {
+    private readonly inner: CompactionSummaryMessageComponent;
+    private readonly expanded: () => boolean;
+
+    constructor(inner: CompactionSummaryMessageComponent, expanded: () => boolean) {
+        this.inner = inner;
+        this.expanded = expanded;
+    }
+
+    render(width: number) {
+        this.inner.setExpanded(this.expanded());
+        return this.inner.render(width);
+    }
+
+    invalidate() {
+        this.inner.invalidate();
     }
 }
 
@@ -165,15 +186,11 @@ export class Transcript {
         if (message.role === "user") {
             const text = textParts(message.content).join("");
             if (!text) return;
-            // pi's chat spaces user messages itself; the component carries no margin.
             this.history.add(new Spacer(1));
             this.history.add(new UserMessageComponent(text));
             return;
         }
         if (message.role === "assistant") {
-            // Thinking blocks are the child's scratchpad; the inspector shows what it said and did.
-            // shortcut: a model's own text and tool arguments render as is, like in pi's chat; upgrade when a model
-            // emits control bytes. Captured output and failure text are sanitized.
             this.history.add(new AssistantMessageComponent(message, true, undefined, ""));
             for (const part of message.content) {
                 if (part.type !== "toolCall") continue;
@@ -189,12 +206,15 @@ export class Transcript {
             entry.lines = undefined;
             return;
         }
-        // display: false marks model-only context (e.g. pi-archive's recent sessions); pi's chat hides it too.
+        if (message.role === "compactionSummary") {
+            this.history.add(new Spacer(1));
+            this.history.add(new CompactionRow(new CompactionSummaryMessageComponent(message), this.expanded));
+            return;
+        }
+
+        // display: false marks model-only context
         if ((message as { display?: boolean }).display === false) return;
-        const text =
-            message.role === "compactionSummary"
-                ? message.summary
-                : textParts((message as { content?: unknown }).content).join("");
+        const text = textParts((message as { content?: unknown }).content).join("");
         if (!text) return;
         this.history.add(new Spacer(1));
         const box = new Box(1, 1, (line) => this.theme.bg("customMessageBg", line));
