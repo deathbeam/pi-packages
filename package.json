@@ -37,12 +37,12 @@
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@earendil-works/pi-tui": "1.10.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "@types/xxhashjs": "^0.2.4",
-    "prettier": "^3.10.1",
-    "typebox": "^1.4.7",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "prettier": "^3.10.3",
+    "typebox": "^1.4.10",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }
