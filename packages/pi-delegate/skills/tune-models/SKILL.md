@@ -41,9 +41,9 @@ No leaderboard runs a model as an orchestrator or a planner. Read the [orchestra
 
 3. **Research.** Delegate one researcher per two sources, all in one message. Brief each with the roles table, its two sources, [Reading leaderboards](#reading-leaderboards) and the candidate list: the configured models plus the top ten overall on each of its sources. Ask for the top three candidates per role with their values and the page date. Done when every role has evidence from at least two researchers or is marked unmeasured.
 
-4. **Pick.** Inside each role's price tier, rank its candidates by the role's evidence and take the cheapest that two sources place in the top three. Done when every pick cites its evidence and names the source that disagrees, when one does.
+4. **Pick.** Inside each role's price tier, rank its candidates by the role's evidence and take the cheapest that two sources place in the top three. Done when every pick cites its evidence and, when sources disagree, names the disagreeing source.
 
-5. **Propose.** Show one table with role, current model, pick, evidence and expected cost change. Under it show the `delegate.models` block and the orchestrator's `defaultModel`, with ids copied from `~/.pi/agent/models-store.json`. Done when the user has confirmed the table.
+5. **Propose.** Show one table with role, current model, pick, evidence and expected cost change. Under it show the `delegate.models` block and the orchestrator's `defaultModel`, with ids copied from `~/.pi/agent/models-store.json`. Done when the user has confirmed the table and the `delegate.models` block.
 
 6. **Apply.** Write the confirmed block into `~/.pi/agent/settings.json`, keeping a value for every alias the agent files name. Done when each value names a model `models-store.json` lists, since an unknown alias or model falls back to the session model with a warning.
 

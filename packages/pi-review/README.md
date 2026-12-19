@@ -22,5 +22,3 @@ pi install git:github.com/deathbeam/pi-packages  # all my packages
 | `/review A..B`        | that commit range, plus the working tree                      |
 | `/review pr [number]` | a pull request                                                |
 | `/review <args>`      | anything else goes to tuicr as is, e.g. `-r A..B` or `-p src` |
-
-`/review` completes `base`, `pr`, common flags and your branch names.

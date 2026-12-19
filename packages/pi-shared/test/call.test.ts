@@ -39,6 +39,30 @@ describe("callRenderer", () => {
         );
     });
 
+    it("passes the render context to the identity callback", () => {
+        const renderCall = callRenderer("delegate", (args, _theme, context) => {
+            const cwd = context.cwd === args.cwd ? "" : ` ${args.cwd}`;
+            return `${args.agent}${cwd}`;
+        });
+        assert.deepEqual(
+            rows(renderCall({ agent: "worker", cwd: "/b" }, plainTheme, { expanded: false, keyHint, cwd: "/a" })),
+            ["delegate worker /b"],
+        );
+    });
+
+    it("passes the render context to the body callback", () => {
+        const renderCall = callRenderer(
+            "delegate",
+            () => "",
+            (_args, _theme, context) => `${context.expanded ? "expanded" : "collapsed"} ${context.cwd}`,
+        );
+        assert.deepEqual(rows(renderCall({}, plainTheme, { expanded: true, keyHint, cwd: "/repo" })), [
+            "delegate",
+            "",
+            "expanded /repo",
+        ]);
+    });
+
     it("returns nothing but the body when the tool name is empty", () => {
         assert.deepEqual(rows(render("", "", "only body")), ["only body"]);
     });

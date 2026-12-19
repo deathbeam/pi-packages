@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { copyFile, readFile, rm, writeFile } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
 /** Persisted with the job: where the clone lives and which main-tree snapshot it started from. */
@@ -55,7 +55,7 @@ async function git(
 }
 
 /** Clones live at <repoRoot>/.pi/worktrees/<jobId>, so the root sits three directories up. */
-function rootOf(iso: IsolationState): string {
+export function rootOf(iso: IsolationState): string {
     return resolve(iso.clone, "..", "..", "..");
 }
 
@@ -87,7 +87,7 @@ export async function createIsolation(cwd: string, jobId: string, signal?: Abort
         root = (await git(["rev-parse", "--show-toplevel"], { cwd, signal })).trim();
     } catch (error) {
         if (signal?.aborted) throw error;
-        throw new Error("isolated: true requires the session to run inside a git repository.");
+        throw new Error("isolated: true requires the working directory to be inside a git repository.");
     }
     const clone = join(root, ".pi", "worktrees", jobId);
     await rm(clone, { recursive: true, force: true });
@@ -124,7 +124,7 @@ export async function createIsolation(cwd: string, jobId: string, signal?: Abort
 /** The clone path matching the session cwd's position inside the repository. */
 export function cloneCwd(iso: IsolationState, cwd: string): string {
     const rel = relative(rootOf(iso), cwd);
-    return rel.startsWith("..") ? iso.clone : join(iso.clone, rel);
+    return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? iso.clone : join(iso.clone, rel);
 }
 
 /** The delegate's whole change set against the base as a `git diff --stat`; undefined when git fails or the run is aborted. */

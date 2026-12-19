@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -15,6 +25,7 @@ import {
     sessionDir,
     setSettings,
     spawnedChildren,
+    spawnedCwds,
     tempGitRepo,
     themeStub,
     withTimeout,
@@ -81,6 +92,25 @@ async function findSpawn(sessionId: string): Promise<string[] | undefined> {
 
 async function cancelJob(app: TuiSession, job: any): Promise<void> {
     await app.cancel.execute("call", { id: job.details.id }, undefined, () => {}, app.tuiCtx);
+}
+
+async function childCwd(sessionId: string): Promise<string | undefined> {
+    for (let i = 0; i < 300; i++) {
+        const spawn = spawnedCwds(pi.dir).find((entry) => entry.sessionId === sessionId);
+        if (spawn) return spawn.cwd;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return undefined;
+}
+
+/** Adds and commits a non-empty subdirectory so clones carry it. */
+function commitSubdir(repo: ReturnType<typeof tempGitRepo>, rel: string): string {
+    const dir = join(repo.dir, rel);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "seed.txt"), "seed\n");
+    repo.git("add", ".");
+    repo.git("commit", "-q", "-m", `add ${rel}`);
+    return dir;
 }
 
 /** Two steers settle the fake child; returns the report the extension sent to pi. */
@@ -862,6 +892,498 @@ describe("session restore", () => {
     });
 });
 
+describe("cwd", () => {
+    it("resolves a relative cwd against the session cwd and spawns there", async () => {
+        const repo = tempGitRepo({ "seed.txt": "seed\n" });
+        try {
+            const sub = join(repo.dir, "pkg", "sub");
+            mkdirSync(sub, { recursive: true });
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: repo.dir };
+            const job = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "subdir run", task: "trace it", cwd: "pkg/sub" },
+                undefined,
+                () => {},
+                ctx,
+            );
+            const launch = app.savedEntries.find(
+                (entry) => entry.data?.id === job.details.id && entry.data.status === "running",
+            )!.data;
+            assert.equal(launch.cwd, sub);
+            assert.equal(await childCwd(`delegate-${job.details.id}`), sub);
+            await cancelJob(app, job);
+        } finally {
+            repo.remove();
+        }
+    });
+
+    it("rejects a missing or non-directory cwd before spawning", async () => {
+        const repo = tempGitRepo({ "file.txt": "x\n" });
+        try {
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: repo.dir };
+            const before = spawnedChildren(pi.dir).length;
+            await assert.rejects(
+                app.delegate.execute(
+                    "call",
+                    { agent: "explorer", description: "missing", task: "trace it", cwd: "nope" },
+                    undefined,
+                    () => {},
+                    ctx,
+                ),
+                /does not exist/,
+            );
+            await assert.rejects(
+                app.delegate.execute(
+                    "call",
+                    { agent: "explorer", description: "file", task: "trace it", cwd: "file.txt" },
+                    undefined,
+                    () => {},
+                    ctx,
+                ),
+                /not a directory/,
+            );
+            assert.equal(spawnedChildren(pi.dir).length, before);
+        } finally {
+            repo.remove();
+        }
+    });
+
+    it("clones the delegate cwd's repository and applies there", async () => {
+        const sessionRepo = tempGitRepo({ "session.txt": "session\n" });
+        const targetRepo = tempGitRepo({ "target.txt": "target\n" });
+        try {
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: sessionRepo.dir };
+            const job = await app.delegate.execute(
+                "call",
+                {
+                    agent: "explorer",
+                    description: "other repo",
+                    task: "trace it",
+                    cwd: targetRepo.dir,
+                    isolated: true,
+                },
+                undefined,
+                () => {},
+                ctx,
+            );
+            const clone = join(targetRepo.dir, ".pi", "worktrees", job.details.id);
+            assert.equal(job.details.isolation.clone, clone);
+            assert.equal(existsSync(join(sessionRepo.dir, ".pi", "worktrees")), false);
+            assert.equal(await childCwd(`delegate-${job.details.id}`), clone);
+            await cancelJob(app, job);
+            writeFileSync(join(clone, "work.txt"), "work\n");
+            const applied = await app
+                .tool("delegate_apply")
+                .execute("call", { id: job.details.id }, undefined, () => {}, ctx);
+            assert.match(applied.content[0].text, /Applied the changes/);
+            assert.equal(readFileSync(join(targetRepo.dir, "work.txt"), "utf8"), "work\n");
+            assert.equal(existsSync(join(sessionRepo.dir, "work.txt")), false);
+            assert.equal(existsSync(clone), false);
+        } finally {
+            sessionRepo.remove();
+            targetRepo.remove();
+        }
+    });
+
+    it("rejects a clone with a cwd outside that clone's repository", async () => {
+        const firstRepo = tempGitRepo({ "seed.txt": "seed\n" });
+        const otherRepo = tempGitRepo({ "seed.txt": "seed\n" });
+        try {
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: firstRepo.dir };
+            const owner = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "owner", task: "trace it", isolated: true },
+                undefined,
+                () => {},
+                ctx,
+            );
+            await cancelJob(app, owner);
+            const before = spawnedChildren(pi.dir).length;
+            await assert.rejects(
+                app.delegate.execute(
+                    "call",
+                    {
+                        agent: "explorer",
+                        description: "guest",
+                        task: "trace it",
+                        clone: owner.details.id,
+                        cwd: otherRepo.dir,
+                    },
+                    undefined,
+                    () => {},
+                    ctx,
+                ),
+                /outside that repository/,
+            );
+            assert.equal(spawnedChildren(pi.dir).length, before);
+            await app.tool("delegate_discard").execute("call", { id: owner.details.id }, undefined, () => {}, ctx);
+        } finally {
+            firstRepo.remove();
+            otherRepo.remove();
+        }
+    });
+
+    it("isolates a launch in a repository subdirectory and applies there", async () => {
+        const sessionRepo = tempGitRepo({ "session.txt": "session\n" });
+        const targetRepo = tempGitRepo({ "target.txt": "target\n" });
+        try {
+            const sub = commitSubdir(targetRepo, "pkg/sub");
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: sessionRepo.dir };
+            const job = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "subdir isolated", task: "trace it", cwd: sub, isolated: true },
+                undefined,
+                () => {},
+                ctx,
+            );
+            const clone = join(targetRepo.dir, ".pi", "worktrees", job.details.id);
+            assert.equal(job.details.isolation.clone, clone);
+            assert.equal(await childCwd(`delegate-${job.details.id}`), join(clone, "pkg", "sub"));
+            await cancelJob(app, job);
+            writeFileSync(join(clone, "pkg", "sub", "applied.txt"), "applied\n");
+            const applied = await app
+                .tool("delegate_apply")
+                .execute("call", { id: job.details.id }, undefined, () => {}, ctx);
+            assert.match(applied.content[0].text, /Applied the changes/);
+            assert.equal(readFileSync(join(sub, "applied.txt"), "utf8"), "applied\n");
+        } finally {
+            sessionRepo.remove();
+            targetRepo.remove();
+        }
+    });
+
+    it("clones a subdirectory cwd with a symlink canonicalized", async () => {
+        const sessionRepo = tempGitRepo({ "session.txt": "session\n" });
+        const targetRepo = tempGitRepo({ "target.txt": "target\n" });
+        const linkDir = realpathSync(mkdtempSync(join(tmpdir(), "pi-delegate-cwd-link-")));
+        try {
+            const sub = commitSubdir(targetRepo, "pkg/sub");
+            const link = join(linkDir, "repo-link");
+            symlinkSync(sub, link, "dir");
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: sessionRepo.dir };
+            const job = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "symlink cwd", task: "trace it", cwd: link, isolated: true },
+                undefined,
+                () => {},
+                ctx,
+            );
+            const clone = join(targetRepo.dir, ".pi", "worktrees", job.details.id);
+            const launch = app.savedEntries.find(
+                (entry) => entry.data?.id === job.details.id && entry.data.status === "running",
+            )!.data;
+            assert.equal(launch.cwd, realpathSync(sub));
+            assert.equal(job.details.isolation.clone, clone);
+            assert.equal(await childCwd(`delegate-${job.details.id}`), join(clone, "pkg", "sub"));
+            const sameAlias = app.delegate
+                .renderCall({ agent: "explorer", description: "same alias", task: "trace it", cwd: sub }, theme, {
+                    expanded: false,
+                    keyHint,
+                    cwd: link,
+                })
+                .render(120)
+                .map((row: string) => stripVTControlCharacters(row).trimEnd());
+            assert.equal(sameAlias[0], "delegate explorer same alias");
+            await cancelJob(app, job);
+            await app.tool("delegate_discard").execute("call", { id: job.details.id }, undefined, () => {}, ctx);
+        } finally {
+            sessionRepo.remove();
+            targetRepo.remove();
+            rmSync(linkDir, { recursive: true, force: true });
+        }
+    });
+
+    it("expands ~ in cwd", async () => {
+        const dir = join(homedir(), "pi-delegate-tilde-cwd");
+        mkdirSync(dir, { recursive: true });
+        const app = tuiSession();
+        try {
+            const job = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "tilde cwd", task: "trace it", cwd: "~/pi-delegate-tilde-cwd" },
+                undefined,
+                () => {},
+                app.tuiCtx,
+            );
+            const launch = app.savedEntries.find(
+                (entry) => entry.data?.id === job.details.id && entry.data.status === "running",
+            )!.data;
+            assert.equal(launch.cwd, realpathSync(dir));
+            assert.equal(await childCwd(`delegate-${job.details.id}`), realpathSync(dir));
+            await cancelJob(app, job);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it("inherits a cloned job's non-session repository subdirectory", async () => {
+        const sessionRepo = tempGitRepo({ "session.txt": "session\n" });
+        const targetRepo = tempGitRepo({ "target.txt": "target\n" });
+        try {
+            const sub = commitSubdir(targetRepo, "pkg/sub");
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: sessionRepo.dir };
+            const owner = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "owner subdir", task: "trace it", cwd: sub, isolated: true },
+                undefined,
+                () => {},
+                ctx,
+            );
+            const clone = join(targetRepo.dir, ".pi", "worktrees", owner.details.id);
+            await cancelJob(app, owner);
+            const guest = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "guest subdir", task: "trace it", clone: owner.details.id },
+                undefined,
+                () => {},
+                ctx,
+            );
+            assert.equal(guest.details.isolation.clone, clone);
+            const launch = app.savedEntries.find(
+                (entry) => entry.data?.id === guest.details.id && entry.data.status === "running",
+            )!.data;
+            assert.equal(launch.cwd, realpathSync(sub));
+            assert.equal(await childCwd(`delegate-${guest.details.id}`), join(clone, "pkg", "sub"));
+            await cancelJob(app, guest);
+            await app.tool("delegate_discard").execute("call", { id: guest.details.id }, undefined, () => {}, ctx);
+        } finally {
+            sessionRepo.remove();
+            targetRepo.remove();
+        }
+    });
+
+    it("rejects an isolated cwd inside an existing delegate clone", async () => {
+        const repo = tempGitRepo({ "seed.txt": "seed\n" });
+        try {
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: repo.dir };
+            const owner = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "outer owner", task: "trace it", isolated: true },
+                undefined,
+                () => {},
+                ctx,
+            );
+            const clone = owner.details.isolation.clone;
+            await cancelJob(app, owner);
+            const nested = join(clone, "nested");
+            mkdirSync(nested, { recursive: true });
+            const before = spawnedChildren(pi.dir).length;
+            await assert.rejects(
+                app.delegate.execute(
+                    "call",
+                    { agent: "explorer", description: "nested", task: "trace it", cwd: nested, isolated: true },
+                    undefined,
+                    () => {},
+                    ctx,
+                ),
+                /inside the clone of delegate job/,
+            );
+            assert.equal(spawnedChildren(pi.dir).length, before);
+            await app.tool("delegate_discard").execute("call", { id: owner.details.id }, undefined, () => {}, ctx);
+        } finally {
+            repo.remove();
+        }
+    });
+
+    it("handles a repository subdirectory named ..foo for cloning and validation", async () => {
+        const sessionRepo = tempGitRepo({ "session.txt": "session\n" });
+        const targetRepo = tempGitRepo({ "target.txt": "target\n" });
+        try {
+            const sub = commitSubdir(targetRepo, "..foo");
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: sessionRepo.dir };
+            const owner = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "dotdot dir", task: "trace it", cwd: sub, isolated: true },
+                undefined,
+                () => {},
+                ctx,
+            );
+            const clone = join(targetRepo.dir, ".pi", "worktrees", owner.details.id);
+            assert.equal(owner.details.isolation.clone, clone);
+            assert.equal(await childCwd(`delegate-${owner.details.id}`), join(clone, "..foo"));
+            await cancelJob(app, owner);
+            const guest = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "dotdot guest", task: "trace it", clone: owner.details.id, cwd: sub },
+                undefined,
+                () => {},
+                ctx,
+            );
+            assert.equal(guest.details.isolation.clone, clone);
+            assert.equal(await childCwd(`delegate-${guest.details.id}`), join(clone, "..foo"));
+            await cancelJob(app, guest);
+            await app.tool("delegate_discard").execute("call", { id: guest.details.id }, undefined, () => {}, ctx);
+        } finally {
+            sessionRepo.remove();
+            targetRepo.remove();
+        }
+    });
+
+    it("rejects an isolated cwd under .pi/worktrees even without a stored clone", async () => {
+        const repo = tempGitRepo({ "seed.txt": "seed\n" });
+        try {
+            const nested = join(repo.dir, ".pi", "worktrees", "ghost-id", "nested");
+            mkdirSync(nested, { recursive: true });
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: repo.dir };
+            const before = spawnedChildren(pi.dir).length;
+            await assert.rejects(
+                app.delegate.execute(
+                    "call",
+                    { agent: "explorer", description: "ghost clone", task: "trace it", cwd: nested, isolated: true },
+                    undefined,
+                    () => {},
+                    ctx,
+                ),
+                /clone of delegate job "ghost-id"/,
+            );
+            assert.equal(spawnedChildren(pi.dir).length, before);
+        } finally {
+            repo.remove();
+        }
+    });
+
+    it("hides a delegate_list cwd that differs only by a symlink alias", async () => {
+        const repo = tempGitRepo({ "seed.txt": "seed\n" });
+        const linkDir = realpathSync(mkdtempSync(join(tmpdir(), "pi-delegate-list-link-")));
+        try {
+            const sub = commitSubdir(repo, "pkg/sub");
+            const link = join(linkDir, "sub-link");
+            symlinkSync(sub, link, "dir");
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: link };
+            const job = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "symlink alias run", task: "trace it" },
+                undefined,
+                () => {},
+                ctx,
+            );
+            const listed = await app.list.execute("call", {}, undefined, () => {}, ctx);
+            const line = listed.content[0].text
+                .split("\n")
+                .find((candidate: string) => candidate.includes(job.details.id));
+            assert.ok(line, "listed job missing");
+            assert.doesNotMatch(line, /pkg\/sub|sub-link/);
+            const rendered = app.list
+                .renderResult(listed, { expanded: false }, theme, { isError: false, keyHint, cwd: link })
+                .render(120)
+                .map((row: string) => stripVTControlCharacters(row))
+                .find((row: string) => row.includes(job.details.id));
+            assert.ok(rendered, "rendered listed job missing");
+            assert.doesNotMatch(rendered, /pkg\/sub|sub-link/);
+            await cancelJob(app, job);
+        } finally {
+            rmSync(linkDir, { recursive: true, force: true });
+            repo.remove();
+        }
+    });
+
+    it("shows a differing cwd in calls and delegate_list, and hides a matching one", async () => {
+        const repo = tempGitRepo({ "seed.txt": "seed\n" });
+        try {
+            commitSubdir(repo, "pkg/sub");
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: repo.dir };
+            const call = app.delegate
+                .renderCall({ agent: "explorer", description: "run", task: "trace it", cwd: "pkg/sub" }, theme, {
+                    expanded: false,
+                    keyHint,
+                    cwd: repo.dir,
+                })
+                .render(120)
+                .map((row: string) => stripVTControlCharacters(row).trimEnd());
+            assert.equal(call[0], "delegate explorer run pkg/sub");
+            const same = app.delegate
+                .renderCall({ agent: "explorer", description: "run", task: "trace it", cwd: repo.dir }, theme, {
+                    expanded: false,
+                    keyHint,
+                    cwd: repo.dir,
+                })
+                .render(120)
+                .map((row: string) => stripVTControlCharacters(row).trimEnd());
+            assert.equal(same[0], "delegate explorer run");
+            const different = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "different cwd", task: "trace it", cwd: "pkg/sub" },
+                undefined,
+                () => {},
+                ctx,
+            );
+            const matching = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "matching cwd", task: "trace it" },
+                undefined,
+                () => {},
+                ctx,
+            );
+            const listed = await app.list.execute("call", {}, undefined, () => {}, ctx);
+            const lines = listed.content[0].text.split("\n");
+            assert.match(lines.find((line: string) => line.includes(different.details.id)) ?? "", / · pkg\/sub · /);
+            assert.doesNotMatch(lines.find((line: string) => line.includes(matching.details.id)) ?? "", /pkg\/sub/);
+            const rendered = app.list
+                .renderResult(listed, { expanded: false }, theme, { isError: false, keyHint, cwd: repo.dir })
+                .render(120)
+                .map((row: string) => stripVTControlCharacters(row))
+                .join("\n");
+            assert.match(rendered, / explorer pkg\/sub · /);
+            await cancelJob(app, different);
+            await cancelJob(app, matching);
+        } finally {
+            repo.remove();
+        }
+    });
+
+    it("keeps the job cwd when a finished job continues", async () => {
+        const sessionRepo = tempGitRepo({ "session.txt": "session\n" });
+        const targetRepo = tempGitRepo({ "target.txt": "target\n" });
+        try {
+            const app = tuiSession();
+            const ctx = { ...app.tuiCtx, cwd: sessionRepo.dir };
+            const job = await app.delegate.execute(
+                "call",
+                {
+                    agent: "explorer",
+                    description: "other repo run",
+                    task: "trace it",
+                    cwd: targetRepo.dir,
+                    isolated: true,
+                },
+                undefined,
+                () => {},
+                ctx,
+            );
+            await finishJob(app, job);
+            const report = app.nextMessage();
+            const revived = await app.steer.execute(
+                "call",
+                { id: job.details.id, message: "revive: finish it" },
+                undefined,
+                () => {},
+                ctx,
+            );
+            assert.equal(revived.details.isolation.clone, join(targetRepo.dir, ".pi", "worktrees", job.details.id));
+            assert.equal(
+                await childCwd(`delegate-${job.details.id}`),
+                join(targetRepo.dir, ".pi", "worktrees", job.details.id),
+            );
+            await withTimeout(report);
+        } finally {
+            sessionRepo.remove();
+            targetRepo.remove();
+        }
+    });
+});
+
 describe("cancel and strict parameters", () => {
     it("keeps the cancelled job identity in the call header", async () => {
         const app = tuiSession();
@@ -890,7 +1412,14 @@ describe("cancel and strict parameters", () => {
         assert.match(nulled.details.model, /^anthropic\/m/);
         const stringy = await app.delegate.execute(
             "call",
-            { agent: "explorer", description: "string null params", task: "trace it", model: "null", isolated: "null" },
+            {
+                agent: "explorer",
+                description: "string null params",
+                task: "trace it",
+                model: "null",
+                isolated: "null",
+                cwd: "null",
+            },
             undefined,
             () => {},
             app.tuiCtx,

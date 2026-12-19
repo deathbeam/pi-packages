@@ -28,7 +28,7 @@
 - `hardBreaks(text: string): string` — turns each lone newline into a markdown hard break, outside fences, list items and headings.
 - `markdownRows(text: string, width: number, color?: (text: string) => string): string[]` — markdown rendered to trimmed rows at a width; `color` styles the plain text.
 - `cappedRows(body: (width: number) => readonly string[], maxLines: number, theme: Theme, keyHint: KeybindingHints["keyHint"]): Component` — a body capped to `maxLines` rows with the expand hint under it.
-- `callRenderer(toolName: string, identity: (args, theme) => string, body?: (args, theme) => string, maxLines = COLLAPSED_LINES)` — the renderCall a tool family shares: bold name and identity over the capped markdown body.
+- `callRenderer(toolName: string, identity: (args, theme, context) => string, body?: (args, theme, context) => string, maxLines = COLLAPSED_LINES)` — the renderCall a tool family shares: bold name and identity over the capped markdown body; both callbacks receive the render context (`expanded`, `keyHint`, `cwd`).
 - `formatSearchCall(theme: Theme, toolName: string, query: string | undefined, options: readonly (readonly [string, string | undefined])[]): string` — the call line of a search tool: name, quoted query, then ` label value` per present option.
 - `STATUS_STYLE` — one `{ glyph, color }` pair per status (`running`, `done`, `failed`, `interrupted`, `cancelled`, `pending`, `in_progress`, `completed`, `blocked`), shared by pi-delegate's jobs and pi-plan's tasks.
 - `COLLAPSED_LINES = 10` — rows a collapsed tool result shows before the expand hint; `callRenderer`'s default cap.

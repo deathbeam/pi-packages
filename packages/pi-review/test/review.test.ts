@@ -79,40 +79,28 @@ describe("resolveArgs", () => {
 });
 
 describe("completions", () => {
-    it("completes keywords and branches by prefix", async () => {
-        const repo = tempRepo("main");
-        git(repo, "branch", "feature/review");
-        git(repo, "branch", "other");
-
-        const base = await completions(repo, "ba");
+    it("completes only base and pr by prefix", () => {
         assert.deepEqual(
-            base?.map((item) => item.label),
+            completions("ba")?.map((item) => item.label),
             ["base"],
         );
-
-        const feature = await completions(repo, "fe");
         assert.deepEqual(
-            feature?.map((item) => item.value),
-            ["feature/review"],
+            completions("p")?.map((item) => item.value),
+            ["pr "],
+        );
+        assert.deepEqual(
+            completions("")?.map((item) => item.value),
+            ["base", "pr "],
         );
 
-        const all = await completions(repo, "");
-        assert.ok(all);
-        for (const label of ["base", "pr", "-r", "-p", "main", "feature/review"]) {
-            assert.ok(
-                all.some((item) => item.label === label),
-                `missing completion ${label}`,
-            );
-        }
-
-        assert.equal(await completions(repo, "zzz"), null);
+        assert.equal(completions("fe"), null);
+        assert.equal(completions("-r"), null);
+        assert.equal(completions("zzz"), null);
     });
 
-    it("returns null after the first word", async () => {
-        const repo = tempRepo("main");
-        assert.equal(await completions(repo, "pr "), null);
-        assert.equal(await completions(repo, "base extra"), null);
-        assert.equal(await completions(repo, "-r main"), null);
+    it("returns null after the first word", () => {
+        assert.equal(completions("pr "), null);
+        assert.equal(completions("base extra"), null);
     });
 });
 

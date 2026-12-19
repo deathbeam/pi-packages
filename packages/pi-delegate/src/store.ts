@@ -8,6 +8,8 @@ export type InspectJob = {
     agent: string;
     description: string;
     task: string;
+    /** The delegate's resolved working directory in the main tree; absent on jobs from older sessions. */
+    cwd?: string;
     model: string;
     tools: string[];
     /** The skills pinned in the child's prompt to read first; empty means none. */

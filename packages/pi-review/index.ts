@@ -11,8 +11,6 @@ const SUBCOMMANDS = new Set(["pr", "mr", "tui", "review", "update"]);
 const KEYWORDS: AutocompleteItem[] = [
     { value: "base", label: "base", description: "merge-base with the default branch + working tree" },
     { value: "pr ", label: "pr", description: "review a pull request" },
-    { value: "-r ", label: "-r", description: "review a committed range only" },
-    { value: "-p ", label: "-p", description: "limit the diff to a path" },
 ];
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
@@ -74,15 +72,11 @@ export async function resolveArgs(cwd: string, text: string): Promise<string[]> 
     return ["-r", ref.includes("..") ? ref : `${ref}...HEAD`, "-w"];
 }
 
-export async function completions(cwd: string, prefix: string): Promise<AutocompleteItem[] | null> {
+export function completions(prefix: string): AutocompleteItem[] | null {
     // Only the first word completes; later words belong to tuicr's own flags.
-    if (/\s/.test(prefix.trimStart())) return null;
     const word = prefix.trimStart();
-    const refs = (await git(cwd, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes"))
-        .split("\n")
-        .filter((ref) => ref && !ref.endsWith("/HEAD"))
-        .map((ref) => ({ value: ref, label: ref, description: `${ref}...HEAD + working tree` }));
-    const items = [...KEYWORDS, ...refs].filter((item) => item.label.startsWith(word));
+    if (/\s/.test(word)) return null;
+    const items = KEYWORDS.filter((item) => item.label.startsWith(word));
     return items.length ? items : null;
 }
 
@@ -113,18 +107,18 @@ function followUp(slug: string): string {
         "",
         "---",
         `tuicr session: ${slug}`,
-        "Handle each comment: some ask for a code change, others for an answer or explanation. " +
-            "Delete a comment once it is fully handled so the next /review does not resend it, and keep the ones you are still working on or unsure about:",
+        "Handle each comment: change the code, answer the question, or explain. " +
+            "Delete each comment once fully handled so the next /review skips it; keep any still in progress or uncertain:",
         `- List IDs: tuicr review comments --session ${slug}`,
         `- Delete: tuicr review delete --session ${slug} --comment-id <id>`,
-        'Deleting the last comment removes the session, so a "session not found" error after that is expected.',
+        'Deleting the last comment removes the session; a "session not found" error after that is expected.',
     ].join("\n");
 }
 
 export default function (pi: ExtensionAPI) {
     pi.registerCommand("review", {
         description: "Review changes in tuicr and send the comments to pi (press y to export)",
-        getArgumentCompletions: (prefix) => completions(process.cwd(), prefix),
+        getArgumentCompletions: completions,
         handler: async (args, ctx) => {
             if (ctx.mode !== "tui") {
                 ctx.ui.notify("/review needs pi's interactive TUI", "error");

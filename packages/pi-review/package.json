@@ -1,6 +1,6 @@
 {
   "name": "@deathbeam/pi-review",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Minimal extension for reviewing changes in tuicr and sending the comments back to pi.",
   "type": "module",
   "license": "MIT",

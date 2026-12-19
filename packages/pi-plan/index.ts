@@ -91,11 +91,10 @@ export default function (pi: ExtensionAPI) {
         name: "plan",
         label: "Plan",
         description:
-            "Write a plan for multi-step work to .pi/plans/<id>.json with the goal and the detail a cold reader needs, then add tasks with plan_task.",
-        promptSnippet:
-            "Create a plan for work with three or more tasks or that outlives one context. Write its goal and detail, then add every verifiable step as its own plan_task call, all in one message.",
+            "Write a plan to .pi/plans/<id>.json with the goal and the detail a cold reader needs, then add every verifiable step as its own plan_task call, all in one message.",
+        promptSnippet: "Create a plan for work with three or more tasks or that outlives one context",
         promptGuidelines: [
-            "When another agent works a plan task, give it the plan and task ids, pass `plan_get` as an extra tool in the call that starts the agent, and have it read the task from there; add only what the task lacks, never restate its goal or detail, and name large inputs by path, not inline.",
+            "When another agent works a plan task, give it the plan and task ids and pass `plan_get` as an extra tool in the starting call; have it read the task from there, add only what the task lacks, and name large inputs by path.",
             "When another agent finishes a plan task, record its result with `plan_update` yourself; a second writer would overwrite plan state.",
             "`plan_update` a task to `in_progress` when work starts, to `completed` only after its goal's check passed and with the result in the note (for example `npm test -- packages/x: 42 passed`), to `blocked` while its outcome is unproven, and to `cancelled` when it is dropped (the user decided against it, or another task superseded it).",
             "When a plan's last task is `completed` or `cancelled`, run the plan `goal`'s check and record the result as a plan note.",
@@ -208,8 +207,7 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "plan_update",
         label: "Update plan",
-        description:
-            "Edit the plan or one of its tasks. title, goal and detail replace that field on the task named, or on the plan when no task is named; status and dependsOn need a task, and note is appended.",
+        description: "Edit the plan or one of its tasks. status and dependsOn need a task.",
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id." }),
             task: Type.Optional(
@@ -225,9 +223,9 @@ export default function (pi: ExtensionAPI) {
                     description: "The note to append.",
                 }),
             ),
-            title: Type.Optional(Type.String({ description: "The new title, replacing the old one." })),
+            title: Type.Optional(Type.String({ description: "The new title." })),
             goal: Type.Optional(Type.String({ description: "The new goal and the check that proves it." })),
-            detail: Type.Optional(Type.String({ description: "The new detail markdown, replacing the old one." })),
+            detail: Type.Optional(Type.String({ description: "The new detail markdown." })),
             dependsOn: Type.Optional(
                 Type.Array(Type.String(), {
                     description:
@@ -309,11 +307,14 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "plan_get",
         label: "Get plan",
-        description:
-            "Read a plan. Without task: the plan's title, goal, detail and notes, then one row per task. With task: the plan title, then that task's goal, detail and notes.",
+        description: "Read a plan: its title, goal, detail and notes, then one row per task.",
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id." }),
-            task: Type.Optional(Type.String({ description: "Task id; returns only the plan title and that task." })),
+            task: Type.Optional(
+                Type.String({
+                    description: "Task id; returns only the plan title and that task's goal, detail and notes.",
+                }),
+            ),
         }),
         executionMode: "sequential",
 
@@ -337,9 +338,11 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "plan_list",
         label: "List plans",
-        description: "List every plan, newest first; with plan, that plan's tasks with ids and statuses.",
+        description: "List every plan, newest first.",
         parameters: Type.Object({
-            plan: Type.Optional(Type.String({ description: "Plan id." })),
+            plan: Type.Optional(
+                Type.String({ description: "Plan id; lists its tasks with ids and statuses instead." }),
+            ),
         }),
         executionMode: "sequential",
 

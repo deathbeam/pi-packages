@@ -99,18 +99,20 @@ function toolLayout(
     return container;
 }
 
+type CallRenderContext = { expanded: boolean; keyHint: KeybindingHints["keyHint"]; cwd?: string };
+
 /** The renderCall a tool family shares: the identity beside the name, the model's own markdown under it. */
 export function callRenderer(
     toolName: string,
-    identity: (args: any, theme: Theme) => string,
-    body: (args: any, theme: Theme) => string = () => "",
+    identity: (args: any, theme: Theme, context: CallRenderContext) => string,
+    body: (args: any, theme: Theme, context: CallRenderContext) => string = () => "",
     maxLines = COLLAPSED_LINES,
 ) {
-    return (args: any, theme: Theme, context: { expanded: boolean; keyHint: KeybindingHints["keyHint"] }) =>
+    return (args: any, theme: Theme, context: CallRenderContext) =>
         toolLayout(
             toolName,
-            identity(args, theme),
-            body(args, theme),
+            identity(args, theme, context),
+            body(args, theme, context),
             maxLines,
             theme,
             context.expanded,

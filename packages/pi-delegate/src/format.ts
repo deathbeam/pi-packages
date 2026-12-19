@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, relative, sep } from "node:path";
 import {
     cappedRows,
     COLLAPSED_LINES,
@@ -374,6 +374,14 @@ export function appendOutput(
     container.addChild(
         cappedRows((width) => markdownRows(body, width), expanded ? Infinity : COLLAPSED_LINES, theme, keyHint),
     );
+}
+
+/** A working directory for display: relative to the session cwd or shortened with ~. */
+export function shortCwd(cwd: string, base: string): string {
+    const rel = relative(base, cwd);
+    const home = homedir();
+    const tilde = cwd === home ? "~" : cwd.startsWith(`${home}${sep}`) ? `~${sep}${relative(home, cwd)}` : undefined;
+    return tilde && (!rel || tilde.length < rel.length) ? tilde : rel || ".";
 }
 
 export function resultHeader(

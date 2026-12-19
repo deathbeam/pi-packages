@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -108,7 +108,7 @@ export async function withTimeout<T>(promise: Promise<T>, ms = 10000): Promise<T
 }
 
 export function tempGitRepo(files: Record<string, string> = {}) {
-    const dir = mkdtempSync(join(tmpdir(), "pi-delegate-git-"));
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "pi-delegate-git-")));
     const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
     git("init", "-q");
     git("config", "user.email", "test@example.com");
@@ -283,10 +283,12 @@ function writeFakeCli(dir: string): string {
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 const COMMANDS_LOG = '${join(dir, "commands.log")}';
 const ARGV_LOG = '${join(dir, "argv.log")}';
+const CWD_LOG = '${join(dir, "cwd.log")}';
 const EMPTY_MARKER = '${join(dir, "empty")}';
 appendFileSync(ARGV_LOG, JSON.stringify(process.argv.slice(2)) + "\\n");
 const argv = process.argv.slice(2);
 const sessionId = argv[argv.indexOf("--session-id") + 1];
+appendFileSync(CWD_LOG, JSON.stringify({ sessionId: sessionId, cwd: process.cwd() }) + "\\n");
 const sessionDir = argv[argv.indexOf("--session-dir") + 1];
 const sessionFile = sessionDir + "/" + new Date().toISOString().replace(/[:.]/g, "-") + "_" + sessionId + ".jsonl";
 let parentId = null;
@@ -378,6 +380,19 @@ export function fakePi() {
 export function spawnedChildren(dir: string): string[][] {
     try {
         return readFileSync(join(dir, "argv.log"), "utf8")
+            .trim()
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => JSON.parse(line));
+    } catch {
+        return [];
+    }
+}
+
+/** Each fake child's session id and starting directory, oldest first. */
+export function spawnedCwds(dir: string): { sessionId: string; cwd: string }[] {
+    try {
+        return readFileSync(join(dir, "cwd.log"), "utf8")
             .trim()
             .split("\n")
             .filter(Boolean)

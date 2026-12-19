@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
 import {
     argText,
@@ -10,6 +11,7 @@ import {
     COLLAPSED_LINES,
     dropNullOptionals,
     moreLines,
+    resolveToCwd,
     resultText,
     sanitizeOutput,
 } from "@deathbeam/pi-shared";
@@ -33,6 +35,7 @@ import {
     resultFallback,
     resultHeader,
     reviveHint,
+    shortCwd,
     statusText,
     tally,
     toolLines,
@@ -40,7 +43,15 @@ import {
 } from "./src/format.ts";
 import { runChild, sessionMessages } from "./src/child.ts";
 import { createJobStore, type DelegateJob, lastToolCall, type InspectJob } from "./src/store.ts";
-import { applyClone, cloneCwd, createIsolation, cloneStat, removeClone, type IsolationState } from "./src/isolation.ts";
+import {
+    applyClone,
+    cloneCwd,
+    createIsolation,
+    cloneStat,
+    removeClone,
+    rootOf,
+    type IsolationState,
+} from "./src/isolation.ts";
 import { registerInspector } from "./src/inspector.ts";
 import {
     agentByName,
@@ -79,7 +90,7 @@ const INTERRUPTED_MESSAGE = "delegate-interrupted";
 const MODEL_PARAM =
     "Model alias (listed under Available agents) or an explicit provider/model id, with an optional :<thinking> suffix. Agents default to a fitting model, so set this only when the user asks for a model or a report shows the default fell short.";
 const DELEGATE_PROMPT =
-    "The orchestrator, another agent, wrote your task as a brief; you cannot see its conversation or ask it questions, so treat the brief as the user's whole request. Stay within the brief's scope and fill its gaps with your tools; if you are still blocked, stop and report what you tried and the exact blocker. The orchestrator sees none of your tool calls, only your final message: make that report stand alone and end it with findings, not questions or offers. List every file you changed, including through shell commands, formatters or generators; list each verification command with its result; and name what remains unverified.";
+    "The orchestrator, another agent, wrote your task; you cannot see its conversation or ask it questions, so treat it as the user's whole request. Stay within its scope and fill its gaps with your tools; if you are still blocked, stop and report what you tried and the exact blocker. The orchestrator sees none of your tool calls, only your final message: make that report stand alone and end it with findings. List every file you changed, including through shell commands, formatters or generators; list each verification command with its result; and name what remains unverified.";
 
 function resolveSkills(names: string[], available: Skill[]): Skill[] {
     return names.map((name) => {
@@ -95,9 +106,55 @@ function resolveSkills(names: string[], available: Skill[]): Skill[] {
 function jobId(value: unknown): string {
     return argText(value).replace(/^job\s+/i, "");
 }
+
+/** A path with symlinks resolved; a missing path falls back to its plain resolved form. */
+function canonicalPath(path: string): string {
+    try {
+        return realpathSync(path);
+    } catch {
+        return resolve(path);
+    }
+}
+
+/** Resolves and validates a delegate working directory before any clone or spawn. */
+function resolveDelegateCwd(value: string | undefined, base: string): string {
+    const resolved = resolveToCwd(value || ".", base);
+    let cwd: string;
+    let stat;
+    try {
+        cwd = realpathSync(resolved);
+        stat = statSync(cwd);
+    } catch {
+        throw new Error(`Working directory "${resolved}" does not exist.`);
+    }
+    if (!stat.isDirectory()) throw new Error(`Working directory "${resolved}" is not a directory.`);
+    return cwd;
+}
+
+/** The id segment of a `.pi/worktrees/<id>` path, if the path lies inside a delegate clone. */
+function cloneIdAt(path: string): string | undefined {
+    const parts = canonicalPath(path).split(sep);
+    const index = parts.findIndex((part, i) => part === ".pi" && parts[i + 1] === "worktrees" && parts[i + 2]);
+    return index >= 0 ? parts[index + 2] : undefined;
+}
+
+/** A cwd label when it differs from the session cwd, shortened for display. */
+function cwdLabel(cwd: string | undefined, base: string | undefined): string | undefined {
+    if (!cwd || !base) return undefined;
+    const target = canonicalPath(cwd);
+    const from = canonicalPath(base);
+    return target === from ? undefined : shortCwd(target, from);
+}
+
 /** Status icon, identity, and the muted detail line: the row the widget and delegate_list both show. */
-function jobRow(theme: Theme, job: InspectJob, now: number): string {
-    return resultHeader(theme, job, `${jobLine(job, elapsedMs(job, now))}${idleSegment(job, now)}`, job.status);
+function jobRow(theme: Theme, job: InspectJob, now: number, base?: string): string {
+    const cwd = cwdLabel(job.cwd, base);
+    return resultHeader(
+        theme,
+        job,
+        `${cwd ? `${cwd} · ` : ""}${jobLine(job, elapsedMs(job, now))}${idleSegment(job, now)}`,
+        job.status,
+    );
 }
 
 export default function (pi: ExtensionAPI) {
@@ -329,7 +386,7 @@ export default function (pi: ExtensionAPI) {
         // A parallel apply/discard can close the clone while we wait; re-check before spawning in the main tree.
         if (prior.cloneClosed && prior.cloneClosed !== "empty")
             throw new Error(
-                `The isolated clone of delegate job "${id}" was already applied or discarded; delegate_steer cannot continue it. Start a fresh delegate with a condensed brief instead.`,
+                `The isolated clone of delegate job "${id}" was already applied or discarded; delegate_steer cannot continue it. Start a fresh delegate with a condensed task instead.`,
             );
         const agent = agentByName(ctx.cwd, prior.agent, ctx.isProjectTrusted(), pi.getSettings());
         // A revive of a dropped job rebuilds its clone before the spawn check, so a second one must not rebuild it under the first.
@@ -344,6 +401,7 @@ export default function (pi: ExtensionAPI) {
                 {
                     description: prior.description,
                     model: model ?? prior.model,
+                    cwd: prior.cwd,
                     // A clone dropped for having no changes comes back fresh from the current main tree, so the job keeps its isolation.
                     isolated: Boolean(prior.isolation) || prior.cloneClosed === "empty",
                 },
@@ -364,6 +422,7 @@ export default function (pi: ExtensionAPI) {
         fields: {
             description: string;
             model?: string;
+            cwd?: string;
             isolated?: boolean;
             clone?: IsolationState;
             skills?: string[];
@@ -401,11 +460,12 @@ export default function (pi: ExtensionAPI) {
               ].join("\n")
             : undefined;
         const displayModel = thinking ? `${model}:${thinking}` : model;
+        const targetCwd = resolveDelegateCwd(fields.cwd, ctx.cwd);
         const id = prior?.id ?? randomUUID().slice(0, 8);
         const isolation =
             prior?.isolation ??
             fields.clone ??
-            (fields.isolated ? await createIsolation(ctx.cwd, id, signal) : undefined);
+            (fields.isolated ? await createIsolation(targetCwd, id, signal) : undefined);
         if (isolation) await requireIdleClone(isolation);
 
         const job: DelegateJob = {
@@ -414,6 +474,7 @@ export default function (pi: ExtensionAPI) {
             agent: agent.name,
             description: fields.description.trim(),
             task,
+            cwd: targetCwd,
             model: displayModel,
             status: "running",
             messages: prior ? sessionMessages(DELEGATE_SESSION_DIR, prior.id) : [],
@@ -450,11 +511,11 @@ export default function (pi: ExtensionAPI) {
         if (agent.prompt) args.push("--append-system-prompt", agent.prompt);
         // The pin names the skills this job was launched with; the delegate reads each one.
         if (skillPins) args.push("--append-system-prompt", skillPins);
-        const cwd = isolation ? cloneCwd(isolation, ctx.cwd) : ctx.cwd;
+        const childCwd = isolation ? cloneCwd(isolation, targetCwd) : targetCwd;
         if (isolation)
             args.push(
                 "--append-system-prompt",
-                `You are working in an isolated git clone at ${isolation.clone}. Your working directory is ${cwd}; run every command from it with relative paths. Any path under ${ctx.cwd} means the same file under ${cwd}. Your edits stay in this clone until the orchestrator applies them.${tools.includes("bash") ? " Git commands that write, such as commit and rebase, work here and change only this clone. `git diff main-snapshot` shows every change made in it." : ""}`,
+                `You are working in an isolated git clone at ${isolation.clone}. Any path under ${targetCwd} means the same file under ${childCwd}; use relative paths. Your edits stay in this clone until the orchestrator applies them.${tools.includes("bash") ? " Git commands that write, such as commit and rebase, work here and change only this clone. `git diff main-snapshot` shows every change made in it." : ""}`,
             );
         // Same tick as the spawn: a claim that landed while we waited would delete the clone under a fresh child.
         if (isolation && closing.has(isolation.clone)) throw closingError(isolation.clone);
@@ -462,7 +523,7 @@ export default function (pi: ExtensionAPI) {
         if (store.liveJob(id))
             throw new Error(`Delegate job "${id}" is already running; wait for it or cancel it first.`);
         const child = spawn(process.execPath, [entrypoint, "--mode", "rpc", ...args], {
-            cwd,
+            cwd: childCwd,
             stdio: "pipe",
         });
         store.launch(job);
@@ -655,22 +716,19 @@ export default function (pi: ExtensionAPI) {
         label: "Delegate",
         description: [
             "Start a delegate: a background job that runs one of the available agents on one focused task. Returns a job id immediately; its report arrives as a follow-up message. A delegate starts with the project instructions and the skill list but none of this conversation.",
-            "With isolated: true, the delegate runs in a git clone at .pi/worktrees/<job id>, starting from the main tree as it is now, uncommitted and untracked files included. It never touches the main tree and may commit freely; delegate_apply brings its changes back, delegate_discard drops them.",
             "",
             "To follow up on or redirect an existing job, see delegate_steer.",
         ].join("\n"),
-        promptSnippet:
-            "Delegate a focused task to a background agent with its own context; only its report comes back, as a later follow-up message",
+        promptSnippet: "Delegate a focused task to a background agent in its own context",
         promptGuidelines: [
             "You are the orchestrator: plan, split the work, brief delegates, and integrate their reports. Delegate on your own initiative. Your context is the scarce resource: everything you read stays in it and is re-sent with every request.",
             "Work directly only for reading one known file or the lines you are about to edit, one targeted search, a small edit (about 30 lines in one file), a quick verification (one test run or one cited line), or work the user asked you to do yourself. Shell one-liners and scripts that search or read code count as exploration. Drifting into the work one quick search at a time is the failure mode: decide what to delegate before your first exploratory call.",
-            "Write `delegate`'s `task` as a self-contained brief: the goal and why it matters, what you know (paths, symbols, errors), scope and constraints, and whether to edit or only report.",
-            "Every delegate already reports the files it changed, each verification command with its result, and what remains unverified, in the format its agent's prompt sets; the brief asks only for what to return beyond that (length, path:line evidence).",
-            "Pass in the `delegate` call what the agent lacks on its own: `skills` for every skill whose description covers any part of the brief, side tasks included, and `tools` for every tool the brief names that the agent's own tools omit. When unsure, pass it. Name a skill instead of restating its rules in the brief.",
+            "Every delegate already reports files changed, verification commands and results, and what remains unverified; the task asks only for extras (length, path:line evidence).",
+            "Pass in the `delegate` call what the agent lacks on its own: `skills` for every skill whose description covers any part of the task, side tasks included, and `tools` for every tool the task names that the agent's own tools omit. When unsure, pass it. Name a skill instead of restating its rules in the task.",
             "Start every independent delegate before waiting on any, ideally in one message; run concurrent jobs that edit the same tree with `isolated: true`, and stay outside running delegates' scopes.",
             "When a delegate report is the next dependency, end your turn with a brief waiting status; its completion wakes you. Use delegate_list only for a one-time status check.",
             "Before calling work done, read every required report and verify its evidence instead of repeating its searches: check the files it names against the applied stat, and open only the cited lines you act on. If a report falls short, delegate a follow-up that names the gap.",
-            "For non-trivial work, have a reviewer check the whole change against a base you name in its brief, and steer the same reviewer to re-check fixes. When findings keep tracing back to one root cause or to the approach, by the third round write the spec the code must meet and brief a fresh delegate to rebuild from it; when that spec depends on what the user wants, bring the choice to them.",
+            "For non-trivial work, have a reviewer check the whole change against a base you name in its task, and steer the same reviewer to re-check fixes. When findings keep tracing back to one root cause or to the approach, by the third round write the spec the code must meet and brief a fresh delegate to rebuild from it; when that spec depends on what the user wants, bring the choice to them.",
         ],
         parameters: Type.Object({
             agent: Type.String({ description: 'Agent to run, by name from the "Available agents" list.' }),
@@ -678,7 +736,8 @@ export default function (pi: ExtensionAPI) {
                 description: "Short 3-8 word summary of this delegation, shown in the transcript.",
             }),
             task: Type.String({
-                description: "Self-contained brief; the delegate cannot see this conversation.",
+                description:
+                    "Self-contained brief: the goal and why it matters, what you know (paths, symbols, errors), scope and constraints, and whether to edit or only report.",
             }),
             model: Type.Optional(
                 Type.String({
@@ -697,7 +756,10 @@ export default function (pi: ExtensionAPI) {
                 }),
             ),
             isolated: Type.Optional(
-                Type.Boolean({ description: "Run in a new isolated git clone; apply results with delegate_apply." }),
+                Type.Boolean({
+                    description:
+                        "Run in a new isolated clone at .pi/worktrees/<job id> in the repository containing `cwd`, copied from the current main tree with uncommitted and untracked files; the delegate never touches the main tree and may commit freely. Apply its changes with delegate_apply, or drop them with delegate_discard.",
+                }),
             ),
             clone: Type.Optional(
                 Type.String({
@@ -705,25 +767,49 @@ export default function (pi: ExtensionAPI) {
                         "Job id of an isolated delegate; run in its clone instead of the main tree. Only one job runs in a clone at a time; its base is `main-snapshot`.",
                 }),
             ),
+            cwd: Type.Optional(
+                Type.String({
+                    description:
+                        "Directory to run the delegate in, relative to the session cwd; defaults to the session cwd, or the cloned job's with clone. With isolated: true, the clone and delegate_apply use this directory's repository.",
+                }),
+            ),
         }),
         async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
             const { agent: agentName, description, task } = rawParams;
             if (!agentName || !description || !task) throw new Error("agent, description and task are required.");
-            dropNullOptionals(rawParams, ["model", "isolated", "clone", "skills", "tools"]);
+            dropNullOptionals(rawParams, ["model", "isolated", "clone", "skills", "tools", "cwd"]);
             const model = rawParams.model;
             const isolated = rawParams.isolated;
             const cloneId = jobId(rawParams.clone);
             const skills = rawParams.skills ?? [];
             const tools = rawParams.tools ?? [];
             if (cloneId && isolated === false) throw new Error("clone always runs isolated; omit isolated: false.");
-            const clone = cloneId ? clonedJob(cloneId).isolation : undefined;
+            const rawCwd = argText(rawParams.cwd);
+            const cwd = rawCwd ? resolveDelegateCwd(rawCwd, ctx.cwd) : undefined;
+            const cloned = cloneId ? clonedJob(cloneId) : undefined;
+            const clone = cloned?.isolation;
+            if (clone && cwd) {
+                const root = rootOf(clone);
+                const rel = relative(root, cwd);
+                if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+                    throw new Error(
+                        `Delegate job "${cloneId}" is cloned from ${root}, but cwd "${cwd}" is outside that repository.`,
+                    );
+            }
+            const jobCwd = clone ? (cwd ?? resolveDelegateCwd(cloned!.job.cwd, ctx.cwd)) : cwd;
             const agent = agentByName(ctx.cwd, agentName, ctx.isProjectTrusted(), pi.getSettings());
             const effective = clone ? true : (isolated ?? agent.isolated);
+            const nestedCwd = effective && !clone ? (cwd ?? canonicalPath(ctx.cwd)) : cwd;
+            const nestedId = effective && nestedCwd ? cloneIdAt(nestedCwd) : undefined;
+            if (nestedId)
+                throw new Error(
+                    `Working directory "${nestedCwd}" is inside the clone of delegate job "${nestedId}"; use clone: "${nestedId}" to run in that clone instead.`,
+                );
             return runDelegate(
                 ctx,
                 agent,
                 undefined,
-                { description, model, isolated: effective, clone, skills, tools },
+                { description, model, cwd: jobCwd, isolated: effective, clone, skills, tools },
                 task,
                 signal,
             );
@@ -731,16 +817,22 @@ export default function (pi: ExtensionAPI) {
 
         renderCall: callRenderer(
             "delegate",
-            (args, theme) => {
+            (args, theme, context) => {
                 const agent = argText(args?.agent);
                 const description = argText(args?.description);
-                const identity = [
-                    agent ? theme.fg("toolTitle", theme.bold(agent)) : "",
-                    description ? theme.fg("accent", description) : "",
-                ]
-                    .filter(Boolean)
-                    .join(" ");
-                return identity || theme.fg("muted", "…");
+                const base = canonicalPath(context.cwd ?? process.cwd());
+                const rawCwd = argText(args?.cwd);
+                const target = rawCwd ? canonicalPath(resolveToCwd(rawCwd, context.cwd ?? process.cwd())) : undefined;
+                const where = target && target !== base ? theme.fg("muted", shortCwd(target, base)) : "";
+                return (
+                    [
+                        agent ? theme.fg("toolTitle", theme.bold(agent)) : "",
+                        description ? theme.fg("accent", description) : "",
+                        where,
+                    ]
+                        .filter(Boolean)
+                        .join(" ") || theme.fg("muted", "…")
+                );
             },
             (args) => argText(args?.task),
         ),
@@ -764,8 +856,8 @@ export default function (pi: ExtensionAPI) {
         name: "delegate_steer",
         label: "Steer delegate",
         description:
-            "Send a message to a delegate job. A running job reads it before its next model request. A finished job, whatever its status, continues its own transcript (its brief, its work, prior steers) with the message as its next instruction and reports again, so send only what is new. Continue a job for follow-up on the same work. For a new task, or a job past half its context window (shown in its report), start a fresh delegate with a condensed brief of what the old job found.",
-        promptSnippet: "Send guidance to a delegate by job id, or continue a finished one",
+            "Send a message to a delegate job. A running job reads it before its next model request. A finished job, whatever its status, continues its own transcript (its task, its work, prior steers) with the message as its next instruction and reports again, so send only what is new. Continue a job for follow-up on the same work. For a new task, or a job past half its context window (shown in its report), start a fresh delegate with a condensed task of what the old job found.",
+        promptSnippet: "Send guidance to a delegate, or continue a finished one",
         parameters: Type.Object({
             id: Type.String({
                 description: 'Job id from a delegate tool result or a delegate-result message, such as "38631a01".',
@@ -843,7 +935,7 @@ export default function (pi: ExtensionAPI) {
         name: "delegate_cancel",
         label: "Cancel delegate",
         description: "Cancel a running delegate by job id. It sends no report; delegate_steer can continue it later.",
-        promptSnippet: "Cancel a running delegate by job id",
+        promptSnippet: "Cancel a running delegate",
         parameters: Type.Object({
             id: Type.String({ description: "Job id from delegate or delegate_list." }),
         }),
@@ -864,7 +956,7 @@ export default function (pi: ExtensionAPI) {
         label: "Apply delegate",
         description:
             "Apply an isolated delegate's changes to the main working tree by job id. The delegate's commits and uncommitted changes are 3-way merged onto a fresh snapshot of the main tree, so nearby but non-overlapping edits apply cleanly; only a true conflict fails. A successful apply removes the clone itself. On conflict the clone is kept and the error explains the recovery. No delegate may be running in its clone.",
-        promptSnippet: "Apply an isolated delegate's clone to the main tree by job id",
+        promptSnippet: "Apply an isolated delegate's changes",
         parameters: Type.Object({
             id: Type.String({ description: "Job id of an isolated delegate; any job id that ran in the clone works." }),
         }),
@@ -924,9 +1016,8 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "delegate_discard",
         label: "Discard delegate clone",
-        description:
-            "Remove an isolated delegate's clone without applying its changes. Use it instead of delegate_apply, never alongside it: a successful apply already removes the clone, and a discard in the same turn deletes the clone that apply needs.",
-        promptSnippet: "Discard an isolated delegate's clone by job id",
+        description: "Remove an isolated delegate's clone without applying its changes.",
+        promptSnippet: "Discard an isolated delegate's clone",
         parameters: Type.Object({
             id: Type.String({ description: "Job id of an isolated delegate; any job id that ran in the clone works." }),
         }),
@@ -951,9 +1042,9 @@ export default function (pi: ExtensionAPI) {
         name: "delegate_list",
         label: "List delegates",
         description: "List delegate jobs with their ids, status, context usage, and elapsed time.",
-        promptSnippet: "List delegates and their job ids",
+        promptSnippet: "List delegate jobs",
         parameters: Type.Object({}),
-        async execute() {
+        async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
             const now = Date.now();
             const jobs = store.all();
             if (!jobs.length) return { content: [{ type: "text", text: "No delegates yet." }], details: undefined };
@@ -964,7 +1055,8 @@ export default function (pi: ExtensionAPI) {
             }
             const lines = jobs.map((job) => {
                 const tag = isolationWords(job);
-                return `- ${job.id} ${job.agent} · ${job.status}${tag ? ` · ${tag}` : ""} · ${jobLine(job, elapsedMs(job, now))}${idleSegment(job, now)}${lastActivity(job)}`;
+                const cwd = cwdLabel(job.cwd, ctx?.cwd);
+                return `- ${job.id} ${job.agent} · ${job.status}${tag ? ` · ${tag}` : ""}${cwd ? ` · ${cwd}` : ""} · ${jobLine(job, elapsedMs(job, now))}${idleSegment(job, now)}${lastActivity(job)}`;
             });
             return {
                 content: [
@@ -977,7 +1069,7 @@ export default function (pi: ExtensionAPI) {
             const jobs = (result.details as { jobs?: InspectJob[] } | undefined)?.jobs;
             if (!jobs?.length || context.isError) return resultFallback(resultText(result), theme, context.isError);
             const now = Date.now();
-            const rows = jobs.map((job) => jobRow(theme, job, now)).join("\n");
+            const rows = jobs.map((job) => jobRow(theme, job, now, context.cwd)).join("\n");
             const body = new Text(
                 `\n${statusText(theme, "done")} ${theme.fg("muted", `${jobs.length} delegates`)}\n${rows}`,
                 0,
