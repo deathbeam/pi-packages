@@ -48,7 +48,6 @@ export function runChild(
             command: string;
             resolve: (data: any) => void;
             reject: (error: Error) => void;
-            timer: ReturnType<typeof setTimeout>;
         }
     >();
     let send!: (command: Record<string, unknown>) => Promise<any>;
@@ -56,7 +55,6 @@ export function runChild(
     const done = new Promise<string>((resolveChild, reject) => {
         function rejectPending(error: Error) {
             for (const request of pending.values()) {
-                clearTimeout(request.timer);
                 request.reject(error);
             }
             pending.clear();
@@ -103,7 +101,6 @@ export function runChild(
                 if (event.type === "response" && typeof event.id === "string" && pending.has(event.id)) {
                     const request = pending.get(event.id)!;
                     pending.delete(event.id);
-                    clearTimeout(request.timer);
                     if (event.success === true && event.command === request.command) {
                         request.resolve(event.data);
                         return;
@@ -174,23 +171,14 @@ export function runChild(
         }
         send = (command: Record<string, unknown>) => {
             const id = `delegate_${++requestId}`;
+            // No ack timeout: preflight can legitimately take minutes (boot, auth, compaction on revive); child exit rejects pending requests.
             const response = new Promise<any>((resolveResponse, rejectResponse) => {
-                const timer = setTimeout(() => {
-                    pending.delete(id);
-                    rejectResponse(new Error(`Timed out waiting for ${command.type} acknowledgement`));
-                }, 30_000);
-                pending.set(id, {
-                    command: String(command.type),
-                    resolve: resolveResponse,
-                    reject: rejectResponse,
-                    timer,
-                });
+                pending.set(id, { command: String(command.type), resolve: resolveResponse, reject: rejectResponse });
             });
             void enqueue({ ...command, id }).catch((error) => {
                 const request = pending.get(id);
                 if (request) {
                     pending.delete(id);
-                    clearTimeout(request.timer);
                     request.reject(error);
                 }
                 if (!settled && !aborted) fail(error);
