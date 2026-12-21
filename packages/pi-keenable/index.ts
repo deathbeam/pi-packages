@@ -1,5 +1,6 @@
 import {
     callArg,
+    capText,
     cappedRows,
     dropNullOptionals,
     formatSearchCall,
@@ -59,6 +60,16 @@ function formatFetchCall(args: any, theme: Theme): string {
     // Prompts run to 2000 chars; the first line is enough to recognise the call.
     if (prompt !== undefined) text += `\n${theme.fg("muted", prompt.split("\n")[0])}`;
     return text;
+}
+
+function formatSearchResult(x: any): string {
+    return `## ${x.title}\nURL: ${x.url}${x.description ? `\n${x.description}` : ""}${x.published_at ? `\nPublished: ${x.published_at}` : ""}${x.snippet ? `\n\n${x.snippet}` : ""}`;
+}
+
+function searchText(results: any[]): string {
+    if (!results.length) return "No results.";
+    const capped = capText(results.map(formatSearchResult).join("\n\n"), { saveAs: "pi-web-search" });
+    return capped.note ? `${capped.text}\n\n[${capped.note}]` : capped.text;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -125,14 +136,9 @@ export default function (pi: ExtensionAPI) {
                 signal,
             );
             const results = (r.results as any[]) ?? [];
-            const text = results
-                .map(
-                    (x) =>
-                        `## ${x.title}\nURL: ${x.url}${x.description ? `\n${x.description}` : ""}${x.published_at ? `\nPublished: ${x.published_at}` : ""}${x.snippet ? `\n\n${x.snippet}` : ""}`,
-                )
-                .join("\n\n");
+            const text = searchText(results);
             return {
-                content: [{ type: "text", text: text || "No results." }],
+                content: [{ type: "text", text }],
                 details: { results: results.map((x) => ({ title: x.title, url: x.url })) },
             };
         },

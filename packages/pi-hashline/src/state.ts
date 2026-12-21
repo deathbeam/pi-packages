@@ -1,7 +1,11 @@
-/** Recent snapshots let stale anchors recover across reads; the size cap is soft because JS counts UTF-16 code units. */
+interface NoopEntry {
+    payloadKey: string;
+    count: number;
+}
 
-const MAX_PATHS = 8;
-const MAX_VERSIONS_PER_PATH = 4;
+const MAX_PATHS = 32;
+const MAX_VERSIONS_PER_PATH = 16;
+// Soft cap: JS string length counts UTF-16 code units, not bytes.
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 
 // Paths and their versions are both newest-first.
@@ -9,6 +13,13 @@ const pathOrder: string[] = [];
 const pathMap = new Map<string, string[]>();
 // Paths first seen through grep; evicted before read snapshots.
 const grepPaths = new Set<string>();
+
+const NOOP_HARD_LIMIT = 3;
+
+const noopTracker = new Map<string, NoopEntry>();
+
+// Prevent a model from repeating an already-applied append after assuming it failed.
+const appliedPayloadTracker = new Map<string, string>();
 
 function totalSize(): number {
     let n = 0;
@@ -93,4 +104,28 @@ export function getReadSnapshot(canonicalPath: string): string | null {
 export function getReadSnapshotVersions(canonicalPath: string): string[] {
     const versions = pathMap.get(canonicalPath);
     return versions ? [...versions] : [];
+}
+
+// Repeated identical no-ops need a hard error; soft hints do not stop model loops.
+
+export function recordNoopEdit(path: string, payloadKey: string): { count: number; escalate: boolean } {
+    const existing = noopTracker.get(path);
+    const count = existing?.payloadKey === payloadKey ? existing.count + 1 : 1;
+    noopTracker.set(path, { payloadKey, count });
+    return { count, escalate: count >= NOOP_HARD_LIMIT };
+}
+
+export function recordAppliedEdit(path: string, payloadKey: string): void {
+    noopTracker.delete(path);
+    appliedPayloadTracker.set(path, payloadKey);
+}
+
+// The caller must also verify that the file still has its post-edit content.
+export function isDuplicateAppliedPayload(path: string, payloadKey: string): boolean {
+    return appliedPayloadTracker.get(path) === payloadKey;
+}
+
+// A deliberate re-read permits the same payload again.
+export function clearAppliedPayload(path: string): void {
+    appliedPayloadTracker.delete(path);
 }

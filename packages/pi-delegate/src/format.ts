@@ -1,8 +1,7 @@
-import { randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join, relative, sep } from "node:path";
 import {
+    capText as capHead,
     cappedRows,
     COLLAPSED_LINES,
     formatCost,
@@ -12,15 +11,7 @@ import {
     STATUS_STYLE,
     textParts,
 } from "@deathbeam/pi-shared";
-import {
-    calculateContextTokens,
-    DEFAULT_MAX_BYTES,
-    DEFAULT_MAX_LINES,
-    formatSize,
-    truncateHead,
-    type KeybindingHints,
-    type Theme,
-} from "@earendil-works/pi-coding-agent";
+import { calculateContextTokens, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, Container, Text } from "@earendil-works/pi-tui";
 import type { IsolationState } from "./isolation.ts";
 import type { DelegateJob, JobStatus } from "./store.ts";
@@ -218,27 +209,10 @@ export function toolCallDetail(toolName: string, args: unknown, expanded = false
     }
 }
 
-/** The report the cap hid, so the model can `read` it instead of losing it; the temp dir is where pi keeps its own tool output. */
-function saveFullOutput(text: string): string {
-    const path = join(tmpdir(), `pi-delegate-report-${randomBytes(8).toString("hex")}.txt`);
-    // `wx` never writes through a link someone else placed at the path, and 0600 keeps a report private.
-    writeFileSync(path, text, { mode: 0o600, flag: "wx" });
-    return path;
-}
-
 /** Caps text at pi's limits, keeping the head; with `saveFull`, the whole text goes to a temp file named in the note. */
 function capText(text: string, saveFull: boolean): { text: string; note?: string } {
-    const cut = truncateHead(text, { maxLines: DEFAULT_MAX_LINES, maxBytes: DEFAULT_MAX_BYTES });
-    if (!cut.truncated) return { text };
-    let note = `Output truncated: ${cut.outputLines} of ${cut.totalLines} lines (${formatSize(cut.outputBytes)} of ${formatSize(cut.totalBytes)}).`;
-    if (saveFull) {
-        try {
-            note += ` Full output saved to: ${saveFullOutput(text)}`;
-        } catch (error) {
-            note += ` Could not save the full output: ${(error as Error).message}`;
-        }
-    }
-    return { text: cut.content, note: `[${note}]` };
+    const capped = capHead(text, saveFull ? { saveAs: "pi-delegate-report" } : {});
+    return capped.note ? { text: capped.text, note: `[${capped.note}]` } : capped;
 }
 
 /** Caps child output; a delegate leads its report with the summary, so the head is what to keep. */

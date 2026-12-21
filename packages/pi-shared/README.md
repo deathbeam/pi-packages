@@ -15,6 +15,7 @@
 - `textParts(content: unknown): string[]` — the text parts of a tool result's content, in order.
 - `resultText(result: { content: unknown }): string` — a tool result's text as one newline-joined string.
 - `sanitizeOutput(text: string): string` — captured command output made safe to render: escape sequences and control characters are removed, so only text, tabs and newlines stay.
+- `capText(text: string, options?: { maxLines?: number; maxBytes?: number; saveAs?: string }): { text: string; note?: string }` — the head of `text` that fits pi's limits (its defaults when omitted); `note` reports the hidden line and byte counts and, with `saveAs`, the temp file (`<saveAs>-<random>.txt`) holding the full text.
 
 ### Tokens
 

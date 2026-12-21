@@ -4,7 +4,7 @@
  * Vendored & adapted from oh-my-pi (MIT, github.com/can1357/oh-my-pi).
  */
 
-import { throwIfAborted } from "../runtime";
+import { throwIfAborted } from "../utils";
 import {
     RE_SIGNIFICANT,
     computeLineHash,
@@ -62,10 +62,11 @@ function formatMismatchError(mismatches: HashMismatch[], fileLines: string[]): s
     // a stale line number is unrelated to what the model meant to edit, so echoing
     // it wastes tokens and invites relocating an anchor by line number, which the
     // runtime never does. The content-matched "Did you mean" candidates below point
-    // at the real current anchors instead. Recovery is re-read, not slide-to-nearby.
+    // at the real current anchors instead. Recovery against stored snapshots happens
+    // after this validation; the error itself never slides an anchor to a nearby line.
     const staleRefs = mismatches.map((mismatch) => `${mismatch.line}#${mismatch.expected}`).join(", ");
     const out: string[] = [
-        `[E_STALE_ANCHOR] ${mismatches.length} stale anchor${mismatches.length > 1 ? "s" : ""}: ${staleRefs}. Re-read the file to get current anchors; keep both endpoints for range replaces.`,
+        `[E_STALE_ANCHOR] ${mismatches.length} stale anchor${mismatches.length > 1 ? "s" : ""}: ${staleRefs}. If a matching "Did you mean" candidate below fits your intent, use it; otherwise re-read only the affected range with offset/limit (keep both endpoints for range replaces).`,
     ];
 
     // Scan for fuzzy-match candidates for stale anchors that carry a textHint.
@@ -482,6 +483,29 @@ function warnBoundaryDuplication(
     );
 }
 
+function matchAnchor(lineIndex: LineIndex, ref: Anchor): { actual: string; match: "exact" | "fuzzy" | "mismatch" } {
+    const line = lineIndex.fileLines[ref.line - 1]!;
+    const actual = computeLineHash(lineIndex.fileLines, ref.line - 1);
+    if (actual === ref.hash) {
+        // A matching hash with a contradicting hint is a 1/256 collision: treat the anchor as stale.
+        // Ellipsis-truncated hints ("console.log(...)") compare by prefix; see hintMatchesLine.
+        const match = ref.textHint === undefined || hintMatchesLine(ref.textHint, line) ? "exact" : "mismatch";
+        return { actual, match };
+    }
+    if (ref.textHint !== undefined) {
+        // Accept when the hint recomputes to ref.hash and matches the line, ellipsis included (same rule as the collision veto).
+        const prevLine = normalizeHashInput(ref.line > 1 ? lineIndex.fileLines[ref.line - 2]! : "");
+        const nextLine = normalizeHashInput(
+            ref.line < lineIndex.fileLines.length ? lineIndex.fileLines[ref.line]! : "",
+        );
+        const hintedHash = computeHashFromContext(prevLine, normalizeHashInput(ref.textHint), nextLine);
+        if (hintedHash === ref.hash && hintMatchesLine(ref.textHint, line)) {
+            return { actual, match: "fuzzy" };
+        }
+    }
+    return { actual, match: "mismatch" };
+}
+
 /** Validate anchors; collect mismatches and warnings, throw on out-of-range. */
 function validateAnchorEdits(
     edits: HashlineEdit[],
@@ -500,34 +524,17 @@ function validateAnchorEdits(
                 `[E_RANGE_OOB] Line ${ref.line} does not exist (file has ${lineIndex.visibleLineCount} lines)`,
             );
         }
-        const line = lineIndex.fileLines[ref.line - 1]!;
-        const actual = computeLineHash(lineIndex.fileLines, ref.line - 1);
-        if (actual === ref.hash) {
-            // A matching hash with a contradicting hint is a 1/256 collision: treat the anchor as stale.
-            // Ellipsis-truncated hints ("console.log(...)") compare by prefix; see hintMatchesLine.
-            if (ref.textHint !== undefined && !hintMatchesLine(ref.textHint, line)) {
-                mismatches.push({ line: ref.line, expected: ref.hash, actual, textHint: ref.textHint });
-                return false;
+        const { actual, match } = matchAnchor(lineIndex, ref);
+        if (match === "exact") return true;
+        if (match === "fuzzy") {
+            const key = `${ref.line}:${ref.hash}:${ref.textHint}`;
+            if (!acceptedFuzzyRefs.has(key)) {
+                acceptedFuzzyRefs.add(key);
+                warnings.push(
+                    `Accepted fuzzy anchor validation at line ${ref.line}: exact hash mismatched, but the copied line content still matched after whitespace/Unicode normalization.`,
+                );
             }
             return true;
-        }
-        if (ref.textHint !== undefined) {
-            // Accept when the hint recomputes to ref.hash and matches the line, ellipsis included (same rule as the collision veto).
-            const prevLine = normalizeHashInput(ref.line > 1 ? lineIndex.fileLines[ref.line - 2]! : "");
-            const nextLine = normalizeHashInput(
-                ref.line < lineIndex.fileLines.length ? lineIndex.fileLines[ref.line]! : "",
-            );
-            const hintedHash = computeHashFromContext(prevLine, normalizeHashInput(ref.textHint), nextLine);
-            if (hintedHash === ref.hash && hintMatchesLine(ref.textHint, line)) {
-                const key = `${ref.line}:${ref.hash}:${ref.textHint}`;
-                if (!acceptedFuzzyRefs.has(key)) {
-                    acceptedFuzzyRefs.add(key);
-                    warnings.push(
-                        `Accepted fuzzy anchor validation at line ${ref.line}: exact hash mismatched, but the copied line content still matched after whitespace/Unicode normalization.`,
-                    );
-                }
-                return true;
-            }
         }
         mismatches.push({ line: ref.line, expected: ref.hash, actual, textHint: ref.textHint });
         return false;
@@ -587,6 +594,15 @@ function validateAnchorEdits(
     }
 
     return { mismatches };
+}
+
+/** True when `ref` validates against `content` under the same rules as applyHashlineEdits. */
+export function anchorMatchesContent(content: string, ref: Anchor): boolean {
+    const lineIndex = buildLineIndex(content);
+    if (ref.line < 1 || ref.line > lineIndex.fileLines.length) {
+        return false;
+    }
+    return matchAnchor(lineIndex, ref).match !== "mismatch";
 }
 
 /** Resolve edits to ordered, conflict-free spans. */

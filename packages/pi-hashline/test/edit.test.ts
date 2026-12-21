@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { anchorAt, createHarness, type Harness } from "./helpers.ts";
+import { anchorAt, createHarness, fileText, type Harness } from "./helpers";
 import { computeChangedLineRange } from "../src/hashline";
 
 let h: Harness;
@@ -15,8 +15,6 @@ beforeAll(() => {
 afterAll(() => h.close());
 
 const sample = "const x = 1;\nconst y = 2;\nconst z = 3;\n";
-
-const fileText = (path: string) => readFileSync(path, "utf8");
 
 describe("edit", () => {
     it("replaces a line using the anchor from read output", async () => {
@@ -311,6 +309,44 @@ describe("file shapes", () => {
     });
 });
 
+describe("model-facing edit text", () => {
+    it("does not order a re-read when edited-region anchors are omitted", async () => {
+        const rows = Array.from({ length: 20 }, (_, i) => `const row${i + 1} = ${i + 1};`);
+        const file = h.write("omitted-anchors.ts", rows.join("\n") + "\n");
+        const read = await h.readText(file);
+        const result = await h.edit({
+            path: file,
+            edits: [
+                {
+                    op: "replace",
+                    pos: anchorAt(read, 1),
+                    end: anchorAt(read, 16),
+                    lines: Array.from({ length: 16 }, (_, i) => `const updated${i + 1} = ${i + 1};`),
+                },
+            ],
+        });
+        const text = result.content[0].text;
+        assert.match(text, /Anchors omitted/);
+        assert.match(text, /anchors from earlier reads usually still resolve/);
+        assert.doesNotMatch(text, /use read for subsequent edits/i);
+    });
+
+    it("tells the model to use matching candidates or re-read only the affected range", async () => {
+        const file = h.write("stale-guidance.ts", "const a = 1;\nconst b = 2;\nconst c = 3;\n");
+        const read = await h.readText(file);
+        h.write("stale-guidance.ts", "const a = 1;\nconst b = 2;\nconst c = 33;\n");
+        await assert.rejects(
+            h.edit({ path: file, edits: [{ op: "replace", pos: anchorAt(read, 3), lines: ["const c = 333;"] }] }),
+            (error: Error) => {
+                assert.match(error.message, /E_STALE_ANCHOR/);
+                assert.match(error.message, /Did you mean/);
+                assert.match(error.message, /affected range with offset\/limit/);
+                return true;
+            },
+        );
+    });
+});
+
 describe("edits around a replaced range", () => {
     it("allows a prepend at the start of a replaced range", async () => {
         const file = h.write("prepend-start.txt", "a\nb\nc\n");
@@ -344,10 +380,10 @@ describe("edits around a replaced range", () => {
 
 describe("computeChangedLineRange", () => {
     it("clamps EOF and empty-file changes to the result's lines", () => {
-        const range = (a: string, b: string) => {
+        function range(a: string, b: string) {
             const r = computeChangedLineRange(a, b);
             return r && [r.firstChangedLine, r.lastChangedLine];
-        };
+        }
         assert.deepEqual(range("", "a\nb\n"), [1, 2]);
         assert.deepEqual(range("a\n", "a\nb\n"), [2, 2]);
         assert.deepEqual(range("a\nb\nc\n", "a\nb\n"), [2, 2]);

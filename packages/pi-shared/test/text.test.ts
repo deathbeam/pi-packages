@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { resultText, sanitizeOutput, textParts } from "../src/text.ts";
+import { readFileSync, rmSync } from "node:fs";
+import { capText, resultText, sanitizeOutput, textParts } from "../src/text.ts";
 
 describe("textParts", () => {
     it("reads a plain string content as one part", () => {
@@ -76,5 +77,34 @@ describe("sanitizeOutput", () => {
 
     it("drops control characters but tabs and newlines", () => {
         assert.equal(sanitizeOutput("a\rb\u0008c\td\n\u007f\u009b\ufff9e"), "abc\td\ne");
+    });
+});
+
+describe("capText", () => {
+    it("leaves short text alone", () => {
+        assert.deepEqual(capText("ok"), { text: "ok" });
+    });
+
+    it("keeps the head and reports what it hid", () => {
+        const full = Array.from({ length: 5 }, (_, i) => `line ${i}`).join("\n");
+        const capped = capText(full, { maxLines: 2 });
+        assert.ok(full.startsWith(capped.text) && capped.text.length > 0);
+        assert.match(
+            capped.note!,
+            /^Output truncated: \d+ of 5 lines \(\d+(?:\.\d)?(?:B|KB) of \d+(?:\.\d)?(?:B|KB)\)\.$/,
+        );
+    });
+
+    it("caps by bytes", () => {
+        const capped = capText("aaaaaaaaaa\nbbbbbbbbbb", { maxBytes: 12 });
+        assert.equal(capped.text, "aaaaaaaaaa");
+        assert.match(capped.note!, /Output truncated: 1 of 2 lines/);
+    });
+
+    it("saves the full text when asked", () => {
+        const full = Array.from({ length: 5 }, (_, i) => `line ${i}`).join("\n");
+        const path = /saved to: (\S+)$/.exec(capText(full, { maxLines: 2, saveAs: "pi-test" }).note!)![1]!;
+        assert.equal(readFileSync(path, "utf8"), full);
+        rmSync(path);
     });
 });

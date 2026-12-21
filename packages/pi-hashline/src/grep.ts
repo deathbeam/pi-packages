@@ -1,24 +1,20 @@
-import { dropNullOptionals, moreLines, resolveToCwd, resultText } from "@deathbeam/pi-shared";
+import { dropNullOptionals, moreLines, resolveToCwd, resultText, sanitizeOutput } from "@deathbeam/pi-shared";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { spawn, spawnSync } from "child_process";
 import { createInterface } from "readline";
-import { normalizeToLF, stripBom } from "./edit-diff";
-import { resolveMutationTargetPath } from "./fs-write";
-import { loadFileKindAndText } from "./file-kind";
+import { loadFileKindAndText, normalizeToLF, resolveMutationTargetPath, stripBom } from "./fs";
 import {
     computeLineHash,
     HASH_LENGTH,
-    sanitizeOutput,
     splitTrailingNotices,
     splitVisibleLines,
     stripHashlinePrefixes,
 } from "./hashline";
-import { loadPrompt } from "./prompt-loader";
-import { rememberReadSnapshot } from "./read-snapshot";
-import { throwIfAborted } from "./runtime";
+import { rememberReadSnapshot } from "./state";
+import { loadPrompt, throwIfAborted } from "./utils";
 
 /** rg --json submatch: byte offsets into `lines.text` (which includes the newline). */
 interface RgSubmatch {

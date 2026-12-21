@@ -1,6 +1,6 @@
 /* Shared helpers for the pi-hashline tests: temp files, tool calls and renderer setup. */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateToolArguments } from "@earendil-works/pi-ai";
@@ -30,6 +30,10 @@ export function anchorAt(readOutput: string, line: number): string {
     const hash = readOutput.match(new RegExp(`^\\s*${line}#([A-Z]{3}):`, "m"))?.[1];
     assert.ok(hash, `no anchor for line ${line} in:\n${readOutput}`);
     return `${line}#${hash}`;
+}
+
+export function fileText(path: string): string {
+    return readFileSync(path, "utf8");
 }
 
 /** Many short code lines, enough to overflow the read and grep output caps. */

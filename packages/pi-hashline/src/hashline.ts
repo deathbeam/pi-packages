@@ -16,4 +16,3 @@ export {
     splitVisibleLines,
     stripHashlinePrefixes,
 } from "./hashline/format";
-export { sanitizeOutput } from "@deathbeam/pi-shared";

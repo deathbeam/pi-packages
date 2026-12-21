@@ -1,6 +1,6 @@
-Patch a text file at `LINE#HASH` anchors copied verbatim from the latest read/grep result or the anchors block of a previous edit.
+Patch a text file at `LINE#HASH` anchors copied verbatim from a read, grep, or the anchors block of a previous edit. Anchors from an earlier read usually still resolve after your own edits to other lines; re-read only the affected range when an edit fails.
 
-Batch every change to a file into one `edit` call: all operations go in the `edits` array, every edit sets `op`, and all anchors must come from the same pre-edit read. Edits validate against one snapshot and apply together, so line numbers never shift between entries of the same call.
+Batch every change to one file into a single `edit` call: all operations go in the `edits` array, every edit sets `op`, and edits validate and apply together, so line numbers never shift between entries of the same call.
 
 Ops:
 

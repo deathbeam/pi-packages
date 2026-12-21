@@ -1,29 +1,47 @@
-import { moreLines, resolveToCwd } from "@deathbeam/pi-shared";
+import { moreLines, resolveToCwd, sanitizeOutput } from "@deathbeam/pi-shared";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { renderDiff, withFileMutationQueue, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
+import {
+    generateDiffString,
+    renderDiff,
+    withFileMutationQueue,
+    type KeybindingHints,
+    type Theme,
+} from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { Type, type TSchema } from "typebox";
 import { constants } from "fs";
 import { access as fsAccess } from "fs/promises";
-import { detectLineEnding, hasMixedLineEndings, normalizeToLF, restoreLineEndings, stripBom } from "./edit-diff";
-import { isRecord, normalizeEditRequest } from "./edit-normalize";
-import { resolveMutationTargetPath, writeFileAtomically } from "./fs-write";
+import {
+    detectLineEnding,
+    hasMixedLineEndings,
+    loadFileKindAndText,
+    normalizeToLF,
+    resolveMutationTargetPath,
+    restoreLineEndings,
+    stripBom,
+    writeFileAtomically,
+} from "./fs";
 import {
     applyHashlineEdits,
-    computeChangedLineRange,
+    computeAffectedLineRange,
+    formatHashlineRegion,
     isTextReplaceKey,
     resolveEditAnchors,
-    sanitizeOutput,
+    splitVisibleLines,
     type HashlineToolEdit,
     type NoopEdit,
 } from "./hashline";
-import { loadFileKindAndText } from "./file-kind";
-import { loadPrompt, loadPromptGuidelines } from "./prompt-loader";
-import { throwIfAborted } from "./runtime";
-import { buildChangedResponse, buildNoopResponse, type EditMeta, type HashlineEditToolDetails } from "./edit-response";
-import { isDuplicateAppliedPayload, recordAppliedEdit, recordNoopEdit } from "./noop-loop-guard";
-import { getReadSnapshot, getReadSnapshotVersions, rememberReadSnapshot } from "./read-snapshot";
-import { threeWayMerge } from "./merge";
+import { isRecord, normalizeEditRequest } from "./hashline/parse";
+import { recoverStaleEdits } from "./recovery";
+import {
+    getReadSnapshot,
+    getReadSnapshotVersions,
+    isDuplicateAppliedPayload,
+    recordAppliedEdit,
+    recordNoopEdit,
+    rememberReadSnapshot,
+} from "./state";
+import { loadPrompt, loadPromptGuidelines, throwIfAborted } from "./utils";
 
 type EditRequestParams = {
     path: string;
@@ -51,6 +69,36 @@ type EditPipelineResult = {
 // Static<typeof hashlineEditToolSchema> would claim conformance that
 // prepareArguments does not enforce (assertEditRequest is envelope-only).
 type EditToolDefinition = ToolDefinition<TSchema, HashlineEditToolDetails>;
+
+type ToolResult = {
+    content: Array<{ type: "text"; text: string }>;
+    isError?: boolean;
+    details: HashlineEditToolDetails;
+};
+
+type HashlineEditToolDetails = {
+    diff: string;
+    firstChangedLine?: number;
+    warnings: string[];
+};
+
+type EditMeta = {
+    firstChangedLine?: number;
+    lastChangedLine?: number;
+};
+
+interface NoopResponseInput {
+    path: string;
+    noopEdits: NoopEdit[] | undefined;
+    warnings: string[] | undefined;
+}
+
+interface SuccessResponseInput {
+    originalNormalized: string;
+    result: string;
+    warnings: string[] | undefined;
+    editMeta: EditMeta;
+}
 
 const hashlineEditOpSchema = Type.Unsafe<"replace" | "append" | "prepend">({
     type: "string",
@@ -102,6 +150,87 @@ const EDIT_PROMPT_GUIDELINES = loadPromptGuidelines(new URL("../prompts/edit-gui
 const ROOT_KEYS = new Set(["path", "edits"]);
 
 const COLLAPSED_DIFF_LINES = 15;
+
+/**
+ * Edit response builders.
+ *
+ * `changed` response is only model-facing success mode. Rich post-edit payloads
+ * belong in fresh `read` calls, not invisible `details` branches.
+ */
+
+const CHANGED_ANCHOR_TEXT_BUDGET_BYTES = 50 * 1024;
+const ANCHORS_OMITTED_TEXT =
+    "Anchors omitted for the edited lines; anchors from earlier reads usually still resolve for other lines. Read the edited region only if you need to edit it again.";
+
+function warningsBlockOf(warnings: string[] | undefined): string {
+    return warnings?.length ? `\n\nWarnings:\n${warnings.join("\n")}` : "";
+}
+
+/**
+ * Model-facing anchor block for the changed region: fresh LINE#HASH lines the
+ * model can chain into nearby follow-up edits without a re-read. Falls back to
+ * a re-read hint when the region is unbounded or exceeds the text budget.
+ */
+function buildAnchorsBlock(resultLines: string[], anchorRange: { start: number; end: number } | null): string {
+    if (!anchorRange) {
+        return ANCHORS_OMITTED_TEXT;
+    }
+    const formatted = formatHashlineRegion(resultLines, anchorRange.start, anchorRange.end);
+    const block = `--- Anchors ${anchorRange.start}-${anchorRange.end} ---\n${formatted}`;
+    return Buffer.byteLength(block, "utf8") <= CHANGED_ANCHOR_TEXT_BUDGET_BYTES ? block : ANCHORS_OMITTED_TEXT;
+}
+
+function buildNoopResponse(input: NoopResponseInput): ToolResult {
+    const { path, noopEdits, warnings } = input;
+
+    const noopDetailsText = noopEdits?.length
+        ? noopEdits
+              .map(
+                  (edit) =>
+                      `Edit ${edit.editIndex}: replacement for ${edit.loc} is identical to current content:\n  ${edit.loc}: ${edit.currentContent}`,
+              )
+              .join("\n")
+        : "The edits produced identical content.";
+
+    return {
+        content: [
+            {
+                type: "text",
+                text: `No changes made to ${path}\n${noopDetailsText}${warningsBlockOf(warnings)}`,
+            },
+        ],
+        details: {
+            diff: "",
+            firstChangedLine: undefined,
+            warnings: [`No changes made to ${path}`, ...(warnings ?? [])],
+        },
+    };
+}
+
+function buildChangedResponse(input: SuccessResponseInput): ToolResult {
+    const { result, warnings, originalNormalized, editMeta } = input;
+
+    const warningsBlock = warningsBlockOf(warnings);
+
+    const resultLines = splitVisibleLines(result);
+    const anchorRange = computeAffectedLineRange(
+        editMeta.firstChangedLine,
+        editMeta.lastChangedLine,
+        resultLines.length,
+    );
+    const anchorsBlock = buildAnchorsBlock(resultLines, anchorRange);
+
+    const text = [anchorsBlock, warningsBlock.trimStart()].filter((section) => section.length > 0).join("\n\n");
+
+    return {
+        content: [{ type: "text", text }],
+        details: {
+            diff: generateDiffString(originalNormalized, result).diff,
+            firstChangedLine: editMeta.firstChangedLine,
+            warnings: warnings ?? [],
+        },
+    };
+}
 
 // prepareArguments runs before Pi's schema validation; reject native text-replace
 // with anchor guidance here, leaving edit-item validation to resolveEditAnchors.
@@ -221,9 +350,11 @@ async function executeEditPipeline(
     }
 
     if (primaryError !== null) {
-        const isStale = primaryError instanceof Error && primaryError.message.startsWith("[E_STALE_ANCHOR]");
+        const primaryMessage = primaryError instanceof Error ? primaryError.message : "";
+        const isStale = primaryMessage.startsWith("[E_STALE_ANCHOR]");
+        const isRangeOob = primaryMessage.startsWith("[E_RANGE_OOB]");
 
-        if (!isStale) {
+        if (!isStale && !isRangeOob) {
             throw primaryError;
         }
 
@@ -234,48 +365,15 @@ async function executeEditPipeline(
             throw primaryError;
         }
 
-        let anyAnchorValid = false;
-
-        for (const snapshot of versions) {
-            let snapshotResult: ReturnType<typeof applyHashlineEdits>;
-            try {
-                snapshotResult = applyHashlineEdits(snapshot, resolved, signal);
-            } catch {
-                continue;
-            }
-
-            anyAnchorValid = true;
-
-            // 3-way merge: base=snapshot, base-edited=snapshotResult, current=live.
-            const merged = threeWayMerge(snapshot, snapshotResult.content, originalNormalized);
-            if (merged === null) {
-                continue;
-            }
-
-            const mergedRange = computeChangedLineRange(originalNormalized, merged);
-
-            extraWarnings.push(
-                "Recovered stale anchors by replaying this edit against a recent read of this file and merging onto the current content (context-matched merge). Review the diff to confirm the result.",
-            );
-
-            return buildResult({
-                result: merged,
-                resultWarnings: snapshotResult.warnings,
-                noopEdits: snapshotResult.noopEdits,
-                firstChangedLine: mergedRange?.firstChangedLine,
-                lastChangedLine: mergedRange?.lastChangedLine,
-            });
-        }
-
-        let suffix: string;
-        if (anyAnchorValid) {
-            suffix =
-                "\n(Recovery attempted: your anchors match an older read of this file, but replaying that edit conflicts with changes made since. Re-read to get current anchors.)";
-        } else {
-            suffix =
-                "\n(Your anchors do not match any recent read of this file — they may be from a stale context or copied incorrectly. Re-read before editing.)";
-        }
-        throw new Error(`${(primaryError as Error).message}${suffix}`);
+        const recovered = recoverStaleEdits(originalNormalized, versions, resolved, primaryError, signal);
+        extraWarnings.push(recovered.recoveryWarning);
+        return buildResult({
+            result: recovered.content,
+            resultWarnings: recovered.warnings,
+            noopEdits: recovered.noopEdits,
+            firstChangedLine: recovered.firstChangedLine,
+            lastChangedLine: recovered.lastChangedLine,
+        });
     }
 
     const anchorResult = directResult!;

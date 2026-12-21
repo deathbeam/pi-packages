@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { loadFileKindAndText } from "../src/file-kind.ts";
-import { writeFileAtomically } from "../src/fs-write.ts";
+import { loadFileKindAndText, writeFileAtomically } from "../src/fs.ts";
 import { createHarness, type Harness } from "./helpers.ts";
 
 const pngBytes = Buffer.from(

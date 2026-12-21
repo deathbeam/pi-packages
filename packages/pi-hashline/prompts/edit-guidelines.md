@@ -1,4 +1,4 @@
-- Use edit with LINE#HASH anchors from the latest read, grep, or edit result for all file changes.
+- Use edit with LINE#HASH anchors from a read, grep, or edit result; anchors from an earlier read usually still resolve after your own edits to other lines. Re-read only the affected range when an edit fails.
 - Batch every change to one file into a single edit call.
 - After a successful edit, use its --- Anchors --- block for nearby follow-up edits instead of re-reading.
-- On [E_STALE_ANCHOR], the error lists the stale refs and any content-matched candidate anchors; re-read the file to get current anchors before retrying.
+- On [E_STALE_ANCHOR], if a content-matched "Did you mean" candidate fits your intent, use it; otherwise re-read only the affected range with offset/limit.

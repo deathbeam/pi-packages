@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeAll, beforeEach, describe, it } from "vitest";
 import { initTheme } from "@earendil-works/pi-coding-agent";
@@ -114,6 +115,21 @@ describe("pi-keenable", () => {
             });
             const text = (await tools.web_search.execute("2b", { query: "hi" })).content[0].text;
             assert.match(text, /Published: 2026-09-27/);
+        });
+
+        it("caps oversized search results and saves the full text", async () => {
+            const results = Array.from({ length: 5 }, (_, i) => ({
+                title: `Doc ${i}`,
+                url: `https://example.com/${i}`,
+                snippet: `${"a".repeat(100)}\n`.repeat(120),
+            }));
+            stubFetch({ results });
+            const text = (await tools.web_search.execute("2c", { query: "hi" })).content[0].text;
+            assert.match(text, /## Doc 0/);
+            assert.match(text, /Output truncated: \d+ of \d+ lines/);
+            assert.match(text, /Full output saved to: .*pi-web-search-[0-9a-f]+\.txt/);
+            const savedPath = /Full output saved to: (.*?\.txt)/.exec(text)![1]!;
+            rmSync(savedPath);
         });
     });
 

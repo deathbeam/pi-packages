@@ -1,4 +1,4 @@
-import { resolveToCwd, textParts } from "@deathbeam/pi-shared";
+import { resolveToCwd, sanitizeOutput, textParts } from "@deathbeam/pi-shared";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
     createReadToolDefinition,
@@ -15,21 +15,16 @@ import { getCapabilities, getImageDimensions, imageFallback, Text } from "@earen
 import { Type } from "typebox";
 import { access as fsAccess } from "fs/promises";
 import { constants } from "fs";
-import { normalizeToLF, stripBom } from "./edit-diff";
-import { loadFileKindAndText } from "./file-kind";
+import { loadFileKindAndText, normalizeToLF, resolveMutationTargetPath, stripBom } from "./fs";
 import {
     HASH_LENGTH,
     formatHashlineRegion,
-    sanitizeOutput,
     splitTrailingNotices,
     splitVisibleLines,
     stripHashlinePrefixes,
 } from "./hashline";
-import { loadPrompt, loadPromptGuidelines } from "./prompt-loader";
-import { throwIfAborted } from "./runtime";
-import { resolveMutationTargetPath } from "./fs-write";
-import { rememberReadSnapshot } from "./read-snapshot";
-import { clearAppliedPayload } from "./noop-loop-guard";
+import { clearAppliedPayload, rememberReadSnapshot } from "./state";
+import { loadPrompt, loadPromptGuidelines, throwIfAborted } from "./utils";
 
 const UTF8_WARNING = "[Non-UTF-8 bytes shown as U+FFFD; editing rewrites the file as UTF-8.]";
 const READ_DESC = loadPrompt(new URL("../prompts/read.md", import.meta.url))
