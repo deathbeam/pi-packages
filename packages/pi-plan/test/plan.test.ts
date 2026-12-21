@@ -311,12 +311,33 @@ describe("plan_update", () => {
         assert.deepEqual(task.dependsOn, []);
     });
 
+    it("ignores a whitespace-only note and keeps a meaningful note verbatim", async () => {
+        const setup_ = setup(project());
+        await create(setup_);
+        await call(setup_, "plan_update", { plan: "foo", task: "t2", dependsOn: [], note: " \n\t" });
+        await call(setup_, "plan_update", { plan: "foo", title: "ship the widget", note: "   " });
+        const blank = stored(setup_, "foo");
+        assert.deepEqual(blank.tasks[1]!.dependsOn, []);
+        assert.deepEqual(blank.tasks[1]!.notes, []);
+        assert.deepEqual(blank.notes, []);
+
+        const note = "  first line\n    second line  ";
+        const taskResult = await call(setup_, "plan_update", { plan: "foo", task: "t1", note });
+        assert.equal(taskResult.details.note, note);
+        assert.deepEqual(stored(setup_, "foo").tasks[0]!.notes, [note]);
+    });
+
     it("rejects a call that changes no field, a missing task, or a missing plan", async () => {
         const setup_ = setup(project());
         await create(setup_);
 
         await assert.rejects(call(setup_, "plan_update", { plan: "foo", task: "t1" }), /needs status, note/);
         await assert.rejects(call(setup_, "plan_update", { plan: "foo" }), /needs a task, or a note/);
+        await assert.rejects(
+            call(setup_, "plan_update", { plan: "foo", task: "t1", note: " \t " }),
+            /needs status, note/,
+        );
+        await assert.rejects(call(setup_, "plan_update", { plan: "foo", note: " \n " }), /needs a task, or a note/);
         await assert.rejects(
             call(setup_, "plan_update", { plan: "foo", task: "t9", status: "completed" }),
             /no task t9/,

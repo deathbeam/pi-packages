@@ -150,6 +150,28 @@ describe("grep", () => {
         const result = await h.grep({ pattern: "null", path: h.write("null-pattern.txt", "null here\nother\n") });
         assert.match(result.content[0].text, /#[A-Z]{3}:null here/);
     });
+
+    it("ignores blank path and glob filters", async () => {
+        h.write("blank-filters.txt", "blankFilterToken\n");
+        const result = await h.grep({ pattern: "blankFilterToken", path: " \t ", glob: "   " });
+        assert.equal(result.details.matches, 1);
+    });
+
+    it("preserves meaningful whitespace in paths, globs and patterns", async () => {
+        const dir = join(h.dir, " spaced-dir ");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, " padded-match.txt"), "paddedToken spaces\n");
+        const result = await h.grep({
+            pattern: "paddedToken",
+            path: dir,
+            glob: " padded-*.txt",
+        });
+        assert.match(result.content[0].text, /paddedToken spaces/);
+        const patternFile = h.write("space-pattern.txt", "has space\nnospace\n");
+        const patternResult = await h.grep({ pattern: " ", path: patternFile });
+        assert.match(patternResult.content[0].text, /has space/);
+        assert.doesNotMatch(patternResult.content[0].text, /nospace/);
+    });
 });
 
 describe("rg availability probe", () => {

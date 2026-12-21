@@ -1,6 +1,6 @@
 import type { Api, ImageContent, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { callRenderer, dropNullOptionals } from "@deathbeam/pi-shared";
+import { argText, callRenderer, dropNullOptionals } from "@deathbeam/pi-shared";
 import { Type } from "typebox";
 import { checkOutputPath, saveMedia, splitModel, writeMedia, type GeneratedMedia } from "./src/generate.ts";
 import { generateImages, imageKey, readInputImage } from "./src/images.ts";
@@ -334,7 +334,7 @@ export default function (pi: ExtensionAPI) {
         }),
         async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
             const params = { ...rawParams } as typeof rawParams & Record<string, unknown>;
-            dropNullOptionals(params, ["voice", "format", "path"]);
+            dropNullOptionals(params, ["path"]);
             const settings = mediaSettings(pi.getSettings());
             if (!settings.generateSpeech) {
                 throw new Error(
@@ -346,8 +346,8 @@ export default function (pi: ExtensionAPI) {
             const audio = await generateSpeech({
                 ...model,
                 input: params.input,
-                voice: params.voice,
-                format: params.format,
+                voice: argText(params.voice) || undefined,
+                format: argText(params.format) || undefined,
                 speed: params.speed,
                 signal,
             });

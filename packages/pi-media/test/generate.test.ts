@@ -589,9 +589,9 @@ describe("speech_generate", () => {
         return tools.speech_generate.execute("tool-1", params, undefined, undefined, context());
     }
 
-    it("saves the audio under the media output dir", async () => {
+    it.each(["null", "", "  "])("uses speech defaults and saves the audio for omitted options (%j)", async (value) => {
         setMedia({ generateSpeech: "inferhub/tts-1", outputDir: "out" });
-        const result = await generateSpeech({ input: "hi", voice: "null", format: "null" });
+        const result = await generateSpeech({ input: "hi", voice: value, format: value });
         const saved = result.details.paths[0];
         assert.match(saved, /^out\/audio-\d+-1-[0-9a-f]{8}\.mp3$/);
         assert.deepEqual(readFileSync(join(project, saved)), audio);
@@ -601,6 +601,17 @@ describe("speech_generate", () => {
             input: "hi",
             voice: "alloy",
             response_format: "mp3",
+        });
+    });
+
+    it("keeps explicit voice and format", async () => {
+        setMedia({ generateSpeech: "inferhub/tts-1" });
+        await generateSpeech({ input: "hi", voice: "nova", format: "flac" });
+        assert.deepEqual(JSON.parse(lastRequest().init.body), {
+            model: "tts-1",
+            input: "hi",
+            voice: "nova",
+            response_format: "flac",
         });
     });
 

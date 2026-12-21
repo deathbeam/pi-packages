@@ -781,8 +781,8 @@ export default function (pi: ExtensionAPI) {
             const model = argText(rawParams.model) || undefined;
             const isolated = rawParams.isolated;
             const cloneId = jobId(rawParams.clone);
-            const skills = rawParams.skills ?? [];
-            const tools = rawParams.tools ?? [];
+            const skills = (rawParams.skills ?? []).map((name) => name.trim()).filter(Boolean);
+            const tools = (rawParams.tools ?? []).map((name) => name.trim()).filter(Boolean);
             if (cloneId && isolated === false) throw new Error("clone always runs isolated; omit isolated: false.");
             const rawCwd = argText(rawParams.cwd);
             const cwd = rawCwd ? resolveDelegateCwd(rawCwd, ctx.cwd) : undefined;

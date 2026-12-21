@@ -1454,6 +1454,21 @@ describe("cancel and strict parameters", () => {
         await cancelJob(app, job);
     });
 
+    // A strict model sends "" for an optional array, which pi turns into [""] before execute.
+    it("ignores blank skill and tool entries while trimming names", async () => {
+        const app = tuiSession([{ name: "known-skill", filePath: "/skills/known-skill/SKILL.md" }], ["read", "extra"]);
+        const job = await app.delegate.execute(
+            "call",
+            { agent: "explorer", description: "d", task: "t", skills: ["", " known-skill "], tools: [" ", " extra "] },
+            undefined,
+            () => {},
+            app.tuiCtx,
+        );
+        assert.deepEqual(job.details.skills, ["known-skill"]);
+        assert.ok(job.details.tools.includes("extra"));
+        await cancelJob(app, job);
+    });
+
     it("treats empty and whitespace model as omitted on delegate and delegate_steer", async () => {
         setSettings({ delegate: { models: { cheap: "anthropic/agent:low" } } });
         try {

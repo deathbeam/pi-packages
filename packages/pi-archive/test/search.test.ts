@@ -87,6 +87,15 @@ describe("session filter", () => {
         assert.equal(renderer.details.truncated, false);
     });
 
+    it("omits whitespace-only session filters and trims nonblank ones", async () => {
+        for (const session of ["", " ", "\t\n"]) {
+            const result = await search({ query: "jwt", session });
+            assert.equal(result.details.matchCount, 4, `blank session ${JSON.stringify(session)}`);
+        }
+        const renderer = await search({ query: "renderer", session: " projB " });
+        assert.deepEqual(hitLines(renderer.text), ["- user: unrelated work on the renderer"]);
+    });
+
     it('drops the literal "null" that strict models send', async () => {
         assert.equal((await search({ query: "jwt", session: "null" })).details.matchCount, 4);
     });

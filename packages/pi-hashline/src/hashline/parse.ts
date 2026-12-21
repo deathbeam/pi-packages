@@ -4,7 +4,6 @@
  * Vendored & adapted from oh-my-pi (MIT, github.com/can1357/oh-my-pi).
  */
 
-import { dropNullOptionals } from "@deathbeam/pi-shared";
 import { NIBBLE_STR, HASH_ALPHABET_RE, HASH_LENGTH } from "./hash";
 
 export type Anchor = { line: number; hash: string; textHint?: string };
@@ -48,9 +47,9 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Parse JSON-string edits and drop string "null" pos/end: pi drops actual
- * null but passes "null" through for string optionals. Then reject null
- * "lines" payloads: Value.Convert turns null into ["null"], which passes
+ * Parse JSON-string edits and strip scalar null or "null" pos/end anchors on
+ * copies, leaving arrays for schema validation to reject. Then reject null
+ * "lines" payloads: coercion turns null into ["null"], which passes
  * validation and would write the literal text "null" into the file.
  */
 function coerceEditsArray(edits: unknown): unknown {
@@ -65,18 +64,24 @@ function coerceEditsArray(edits: unknown): unknown {
             // Leave malformed input intact for validation's more precise error.
         }
     }
-    if (Array.isArray(parsed)) {
-        for (const [index, edit] of parsed.entries()) {
-            if (!isRecord(edit)) continue;
-            dropNullOptionals(edit, ["pos", "end"]);
-            if (edit.lines === null) {
-                throw new Error(
-                    `Edit ${index}: "lines" is null. "lines" is required content; provide an array of lines.`,
-                );
+    if (!Array.isArray(parsed)) {
+        return parsed;
+    }
+    return parsed.map((edit, index) => {
+        if (!isRecord(edit)) {
+            return edit;
+        }
+        const copy: Record<string, unknown> = { ...edit };
+        for (const key of ["pos", "end"]) {
+            if (copy[key] === null || copy[key] === "null") {
+                delete copy[key];
             }
         }
-    }
-    return parsed;
+        if (copy.lines === null) {
+            throw new Error(`Edit ${index}: "lines" is null. "lines" is required content; provide an array of lines.`);
+        }
+        return copy;
+    });
 }
 
 /** prepareArguments runs before Pi validation: accept file_path and JSON-string edits,

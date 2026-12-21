@@ -134,6 +134,25 @@ describe("edit", () => {
         assert.equal(fileText(file), "const x = 11;\nconst y = 2;\nconst z = 3;\nconst w = 4;\n");
     });
 
+    it("rejects array anchors instead of treating them as absent", async () => {
+        const path = h.write("array-anchor.ts", sample);
+        const append = { op: "append", pos: ["null"], lines: ["tail"] };
+        const replace = { op: "replace", pos: anchorAt(await h.readText(path), 1), end: ["null"], lines: ["x"] };
+        assert.throws(() => h.agentLoopRun(h.byName.edit, { path, edits: [append] }), /pos.*array/);
+        assert.throws(() => h.agentLoopRun(h.byName.edit, { path, edits: [replace] }), /end.*array/);
+        assert.equal(fileText(path), sample);
+    });
+
+    it("normalizes null anchors without mutating the original tool call", () => {
+        const edits = [
+            { op: "append", pos: "null", lines: ["tail"] },
+            { op: "replace", pos: "1#AAA", end: null, lines: ["x"] },
+        ];
+        const original = structuredClone(edits);
+        h.byName.edit.prepareArguments({ path: "copy-edit.ts", edits });
+        assert.deepEqual(edits, original);
+    });
+
     it("rejects an edit item that is not an object", async () => {
         const file = h.write("non-record.ts", sample);
         await assert.rejects(h.edit({ path: file, edits: [null] }), /Edit 0 must be an object/);

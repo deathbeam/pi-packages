@@ -1,4 +1,4 @@
-import { dropNullOptionals, moreLines, resolveToCwd, resultText, sanitizeOutput } from "@deathbeam/pi-shared";
+import { argText, dropNullOptionals, moreLines, resolveToCwd, resultText, sanitizeOutput } from "@deathbeam/pi-shared";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
@@ -404,19 +404,13 @@ export function registerGrepTool(pi: ExtensionAPI): void {
         },
 
         async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
-            // Drop "null" optionals only, so pattern "null" still searches for the text.
-            const params = dropNullOptionals(rawParams, [
-                "path",
-                "glob",
-                "ignoreCase",
-                "literal",
-                "context",
-                "limit",
-                "raw",
-            ]);
+            // Keep pattern untouched so "null" searches for the text; blank filters fall back to defaults.
+            const params = dropNullOptionals({ ...rawParams }, ["ignoreCase", "literal", "context", "limit", "raw"]);
+            const path = argText(params.path) ? params.path : undefined;
+            const glob = argText(params.glob) ? params.glob : undefined;
             throwIfAborted(signal);
 
-            const searchPath = params.path ? resolveToCwd(params.path, ctx.cwd) : ctx.cwd;
+            const searchPath = path ? resolveToCwd(path, ctx.cwd) : ctx.cwd;
 
             const limit = params.limit ?? DEFAULT_LIMIT;
             const contextLines = params.context ?? 0;
@@ -426,7 +420,7 @@ export function registerGrepTool(pi: ExtensionAPI): void {
             const rgArgs: string[] = ["--json", "--hidden", "--glob", "!.git"];
             if (params.ignoreCase) rgArgs.push("--ignore-case");
             if (params.literal) rgArgs.push("--fixed-strings");
-            if (params.glob) rgArgs.push("--glob", params.glob);
+            if (glob) rgArgs.push("--glob", glob);
             rgArgs.push("--", params.pattern, searchPath);
 
             const { matchesByFile, matches: totalMatched, truncated, warning } = await runRg(rgArgs, limit, signal);

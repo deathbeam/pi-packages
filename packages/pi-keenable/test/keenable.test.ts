@@ -148,6 +148,20 @@ describe("pi-keenable", () => {
     });
 
     describe("strict-model params", () => {
+        it("omits blank filters without changing required strings or nonblank filters", async () => {
+            stubFetch({ results: [] });
+            await tools.web_search.execute("b1", {
+                query: " hi ",
+                site: "   ",
+                published_after: "",
+                published_before: " 7d ",
+            });
+            assert.deepEqual(JSON.parse(lastCall().init.body), { query: " hi ", published_before: "7d" });
+            stubFetch({ title: "T", url: "u", content: "body" });
+            await tools.web_fetch.execute("b2", { url: "https://example.com/", prompt: " \t ", live: false });
+            assert.deepEqual(Object.fromEntries(lastUrl().searchParams), { url: "https://example.com/" });
+        });
+
         it('drops the literal "null" models send for omitted optionals', async () => {
             stubFetch({ results: [] });
             await tools.web_search.execute("n", { query: "hi", site: "null", published_after: "null" });

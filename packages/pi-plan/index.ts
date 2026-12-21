@@ -247,25 +247,26 @@ export default function (pi: ExtensionAPI) {
             const title = argText(params.title);
             const goal = argText(params.goal);
             const detail = argText(params.detail);
+            const note = params.note?.trim() ? params.note : undefined;
             const dependsOn = taskList(params.dependsOn, "dependsOn");
             // The model already holds the plan; echo only what changed and where it now stands.
             if (!params.task) {
                 if (params.status || dependsOn)
                     throw new Error("plan_update needs a task to change its status or dependsOn.");
-                if (!params.note && !title && !goal && !detail)
+                if (!note && !title && !goal && !detail)
                     throw new Error("plan_update needs a task, or a note, title, goal or detail for the plan.");
                 if (title) plan.title = title;
                 if (goal) plan.goal = goal;
                 if (detail) plan.detail = detail;
-                if (params.note) plan.notes.push(params.note);
+                if (note) plan.notes.push(note);
                 writePlan(root, plan);
-                const head = params.note ? `note: ${params.note}\n` : "";
+                const head = note ? `note: ${note}\n` : "";
                 return respond(`${head}${plan.id} ${plan.title} ${planCount(plan)}`, {
                     plan,
-                    ...(params.note ? { note: params.note } : {}),
+                    ...(note ? { note } : {}),
                 });
             }
-            if (!params.status && !params.note && !title && !goal && !detail && !dependsOn)
+            if (!params.status && !note && !title && !goal && !detail && !dependsOn)
                 throw new Error("plan_update needs status, note, title, goal, detail or dependsOn.");
             const task = plan.tasks.find((item) => item.id === params.task);
             if (!task) throw new Error(`Plan ${plan.id} has no task ${params.task}; plan_get lists the task ids.`);
@@ -282,12 +283,12 @@ export default function (pi: ExtensionAPI) {
             if (goal) task.goal = goal;
             if (detail) task.detail = detail;
             if (params.status) task.status = params.status as PlanStatus;
-            if (params.note) task.notes.push(params.note);
+            if (note) task.notes.push(note);
             writePlan(root, plan);
             return respond(`${taskLine(task)}\n${plan.id} ${planCount(plan)}`, {
                 plan,
                 id: task.id,
-                ...(params.note ? { note: params.note } : {}),
+                ...(note ? { note } : {}),
             });
         },
 

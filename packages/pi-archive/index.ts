@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+    argText,
     callArg,
     COLLAPSED_LINES,
     dropNullOptionals,
@@ -442,7 +443,7 @@ export default function (pi: ExtensionAPI) {
             return container;
         },
         async execute(_toolCallId, rawParams, signal, onUpdate, ctx) {
-            const params = dropNullOptionals(rawParams, ["session", "limit", "perSession", "offset"]);
+            const params = dropNullOptionals(rawParams, ["limit", "perSession", "offset"]);
             const sessionDir = ctx.sessionManager.getSessionDir();
             const root = sessionRoot(ctx.sessionManager);
             const result = await searchSessions(
@@ -451,7 +452,7 @@ export default function (pi: ExtensionAPI) {
                 {
                     currentFile: ctx.sessionManager.getSessionFile(),
                     currentDir: sessionDir,
-                    sessionFilter: params.session,
+                    sessionFilter: argText(params.session) || undefined,
                     limit: params.limit,
                     perSession: params.perSession,
                     offset: params.offset,

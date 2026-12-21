@@ -1,4 +1,5 @@
 import {
+    argText,
     callArg,
     capText,
     cappedRows,
@@ -125,7 +126,12 @@ export default function (pi: ExtensionAPI) {
             );
         },
         async execute(_id, rawParams, signal) {
-            const p = dropNullOptionals(rawParams, ["site", "max_results", "published_after", "published_before"]);
+            const p = dropNullOptionals(rawParams, ["max_results"]);
+            for (const key of ["site", "published_after", "published_before"] as const) {
+                const value = argText(p[key]);
+                if (value) p[key] = value;
+                else delete p[key];
+            }
             const r = await keen(
                 "/v1/search",
                 {
@@ -183,11 +189,12 @@ export default function (pi: ExtensionAPI) {
             return resultView(theme, context, summary, (width) => markdownRows(body, width), options.expanded);
         },
         async execute(_id, rawParams, signal) {
-            const p = dropNullOptionals(rawParams, ["max_chars", "live", "prompt"]);
+            const p = dropNullOptionals(rawParams, ["max_chars", "live"]);
             const q = new URLSearchParams({ url: p.url });
             if (p.max_chars !== undefined) q.set("max_chars", String(p.max_chars));
             if (p.live) q.set("live", "true");
-            if (p.prompt) q.set("prompt", p.prompt);
+            const prompt = argText(p.prompt);
+            if (prompt) q.set("prompt", prompt);
             const r = await keen(`/v1/fetch?${q}`, {}, signal);
             const content = (r.content ?? "").slice(0, p.max_chars ?? DEFAULT_MAX_CHARS);
             const text = `# ${r.title ?? p.url}\n${r.url}\n\n${content}`;
