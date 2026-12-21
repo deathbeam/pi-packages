@@ -1,7 +1,7 @@
-Read a text file. Every line returns as `LINE#HASH:content`; copy those anchors verbatim into `edit` — they are the only way edits address lines.
+Read a text file as `LINE#HASH:content` lines by default.
 
-Page large files with `offset` (1-based line) and `limit`. `offset` is simply the line to start from — compute it yourself to jump to a known region (lines 440-569 → `offset=440`, `limit=130`), or use the reported `offset` to continue truncated output. File content is capped at {{DEFAULT_MAX_LINES}} lines or {{DEFAULT_MAX_BYTES}}; continuation and warning notices are appended outside that cap.
+Use `offset` and `limit` to select a range. For example, `offset: 440, limit: 130` reads lines 440–569. To continue, use the next offset in the result.
 
-Supported images return as attachments (no anchors); binary files and directories are rejected. An empty file returns an advisory — insert content with edit `prepend`/`append`, omitting `pos`.
+The file content limit is {{DEFAULT_MAX_LINES}} lines or {{DEFAULT_MAX_BYTES}}, whichever comes first. Notices follow outside that limit.
 
-Non-UTF-8 bytes read through as U+FFFD and the output is flagged: editing such a file rewrites it as UTF-8. Recover the original encoding with `iconv` afterwards if it must survive.
+Supported images return as attachments without anchors.

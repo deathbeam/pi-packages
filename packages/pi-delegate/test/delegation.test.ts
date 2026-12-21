@@ -139,7 +139,8 @@ describe("launch", () => {
         const app = tuiSession();
         const job = await startJob(app, "first run");
         assert.equal(job.details.background, true);
-        assert.match(job.content[0].text, /no-op bash commands.*end your turn/);
+        assert.match(job.content[0].text, /end your turn.*report arrives automatically unless the job is cancelled/i);
+        assert.match(job.content[0].text, /Do not call tools just to wait, including no-op bash commands/);
         assert.match(app.state.widgetLines.join("\n"), /1 running · 1 total/);
         assert.match(app.state.widgetLines.join("\n"), new RegExp(`${job.details.id} explorer first run`));
         // The launch entry is written at spawn, before the job produces any output.
@@ -291,15 +292,14 @@ describe("launch", () => {
         // The child writes its argv when it starts, just after execute returns.
         const spawn = await findSpawn(`delegate-${job.details.id}`);
         assert.ok(spawn, "child never spawned");
-        assert.ok(
-            spawn.some(
-                (arg) =>
-                    arg.startsWith("The orchestrator, another agent") &&
-                    arg.includes(
-                        "List every file you changed, including through shell commands, formatters or generators; list each verification command with its result; and name what remains unverified.",
-                    ),
-            ),
-        );
+        const prompt = spawn.find((arg) => arg.includes("The orchestrator wrote your task"));
+        assert.ok(prompt, "child missing the delegate prompt");
+        assert.match(prompt, /cannot see its conversation/);
+        assert.match(prompt, /report self-contained/);
+        assert.doesNotMatch(prompt, /end it with findings/);
+        assert.match(prompt, /List every file you changed, including through shell commands, formatters or generators/);
+        assert.match(prompt, /list each verification command with its result/);
+        assert.match(prompt, /name what remains unverified/);
         assert.deepEqual(spawn.slice(0, 6), [
             "--mode",
             "rpc",

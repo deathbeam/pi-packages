@@ -103,12 +103,11 @@ interface SuccessResponseInput {
 const hashlineEditOpSchema = Type.Unsafe<"replace" | "append" | "prepend">({
     type: "string",
     enum: ["replace", "append", "prepend"],
-    description:
-        '"replace" replaces the line at pos, or an inclusive pos..end range, with lines. "append" inserts lines after pos, or at EOF when pos is omitted. "prepend" inserts lines before pos, or at BOF when pos is omitted.',
+    description: "operation to apply",
 });
 
 const hashlineEditLinesSchema = Type.Array(Type.String(), {
-    description: "replacement content, one array entry per line, no LINE#HASH prefix",
+    description: "replacement content, one entry per line",
 });
 
 // Flat on purpose: pi-ai's strict transform and null normalization refuse
@@ -118,14 +117,12 @@ const hashlineEditItemSchema = Type.Object(
         op: hashlineEditOpSchema,
         pos: Type.Optional(
             Type.String({
-                description:
-                    "start anchor (LINE#HASH from read). Required for replace. Omit to append at EOF or prepend at BOF.",
+                description: "start anchor (LINE#HASH); required for replace",
             }),
         ),
         end: Type.Optional(
             Type.String({
-                description:
-                    "inclusive end anchor (LINE#HASH) of the range to replace. Only replace supports end; omit it to replace only the line at pos.",
+                description: "inclusive end anchor for replace",
             }),
         ),
         lines: hashlineEditLinesSchema,
@@ -159,8 +156,7 @@ const COLLAPSED_DIFF_LINES = 15;
  */
 
 const CHANGED_ANCHOR_TEXT_BUDGET_BYTES = 50 * 1024;
-const ANCHORS_OMITTED_TEXT =
-    "Anchors omitted for the edited lines; anchors from earlier reads usually still resolve for other lines. Read the edited region only if you need to edit it again.";
+const ANCHORS_OMITTED_TEXT = "Edit applied. Anchors omitted for the changed region.";
 
 function warningsBlockOf(warnings: string[] | undefined): string {
     return warnings?.length ? `\n\nWarnings:\n${warnings.join("\n")}` : "";
@@ -169,7 +165,7 @@ function warningsBlockOf(warnings: string[] | undefined): string {
 /**
  * Model-facing anchor block for the changed region: fresh LINE#HASH lines the
  * model can chain into nearby follow-up edits without a re-read. Falls back to
- * a re-read hint when the region is unbounded or exceeds the text budget.
+ * a short omitted-anchor notice when the region is unbounded or exceeds the text budget.
  */
 function buildAnchorsBlock(resultLines: string[], anchorRange: { start: number; end: number } | null): string {
     if (!anchorRange) {
@@ -244,7 +240,7 @@ function assertEditRequest(request: unknown): asserts request is EditRequestPara
         const isTextReplace = unknownRootKeys.some(isTextReplaceKey);
         if (isTextReplace) {
             throw new Error(
-                `Edit request contains unsupported fields: ${unknownRootKeys.join(", ")}. Text-replace edits are not supported; re-read the file and use "replace", "append", or "prepend" with LINE#HASH anchors.`,
+                `Edit request contains unsupported fields: ${unknownRootKeys.join(", ")}. Text-replace edits are not supported; use "replace", "append", or "prepend" with LINE#HASH anchors.`,
             );
         }
         throw new Error(`Edit request contains unknown or unsupported fields: ${unknownRootKeys.join(", ")}.`);

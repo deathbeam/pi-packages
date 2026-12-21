@@ -26,7 +26,8 @@ import {
 import { clearAppliedPayload, rememberReadSnapshot } from "./state";
 import { loadPrompt, loadPromptGuidelines, throwIfAborted } from "./utils";
 
-const UTF8_WARNING = "[Non-UTF-8 bytes shown as U+FFFD; editing rewrites the file as UTF-8.]";
+const UTF8_WARNING =
+    "[Non-UTF-8 bytes shown as U+FFFD; editing rewrites the file as UTF-8 and irreversibly loses the original bytes.]";
 const READ_DESC = loadPrompt(new URL("../prompts/read.md", import.meta.url))
     .replaceAll("{{DEFAULT_MAX_LINES}}", String(DEFAULT_MAX_LINES))
     .replaceAll("{{DEFAULT_MAX_BYTES}}", formatSize(DEFAULT_MAX_BYTES))
@@ -219,8 +220,7 @@ export function registerReadTool(pi: ExtensionAPI): void {
             ),
             raw: Type.Optional(
                 Type.Boolean({
-                    description:
-                        "Return plain text without LINE#HASH anchors; offset, limit, and truncation notices still apply. Saves tokens when you do not plan to edit this file.",
+                    description: "Omit LINE#HASH prefixes. Range limits and truncation notices still apply.",
                 }),
             ),
         }),

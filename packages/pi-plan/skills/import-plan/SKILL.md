@@ -5,9 +5,7 @@ description: Migrate existing plan documents (.plans, Cursor, Kiro, Taskmaster) 
 
 # Import plan
 
-Move existing plan documents into the plan tools: a `plan` call for the shell, then one `plan_task` call per task.
-
-Migrate every plan you find in the project. When the request names specific files or plans, convert only those.
+Convert only the files or plans the user names. If the user specifies no subset, migrate every plan in the project.
 
 ## Process
 
@@ -23,7 +21,7 @@ Migrate every plan you find in the project. When the request names specific file
 
 3. **Skip a taken id.** If `.pi/plans/<id>.json` already exists, report the skip and convert the next source.
 
-4. **Create one plan per source.** Use the mapping rules, then call `plan` for the shell and `plan_task` once per task, carrying its `status` and `notes`.
+4. **Create one plan per source.** Use the mapping rules, call `plan` once for the shell, then call `plan_task` once per task with its `status` and `notes`.
 
 5. **Report.** End with one table: source file, new plan id, tasks by status, and what you skipped or guessed. Leave the source files for the user to remove once the plan reads correctly.
 
@@ -35,16 +33,16 @@ Map each field by what it says; its position in the file does not decide.
 - **title.** The plan's title or goal.
 - **goal.** The plan's goal, summary or objective, as one observable outcome plus the check that proves it.
 - **detail.** The plan's context, decisions, constraints, design notes and open questions, in sections. Condense it, but keep every decision and every path.
-- **notes.** A top-level Notes, log or rulings section becomes plan notes. Create the plan first, then append each note with `plan_update`, the plan id, a `note` and no `task`.
+- **notes.** A top-level Notes, log or rulings section becomes plan notes, appended with `plan_update` after the plan exists.
 - **Tasks.** Each top-level actionable item becomes one task.
     - `title`: the item's text.
     - `goal`: its verification, acceptance or test step, with the command when the source names it.
     - `detail`: the item's body, sub-bullets and interfaces, with a `Where:` line citing `path:line` for each path it mentions.
-    - `dependsOn`: only the dependencies the source states, mapped to the new ids.
-- **Status.** A checked or completed item is `completed`. An in-progress item, or the next open one the source marks as current, is `in_progress`. Everything else is `pending`. An item the source dropped is `cancelled`, with the reason in its notes. Take every status from the source.
+    - `dependsOn`: map explicit dependencies to the new ids. For nested steps, follow the rule below.
+- **Status.** Take every status from the source. A checked or completed item is `completed`. An in-progress item, or the next open one the source marks as current, is `in_progress`. A blocked item is `blocked`, with the reason or remaining blocker in its notes. An item the source dropped is `cancelled`, with the reason in its notes. Everything else is `pending`.
 - **Task notes.** Execution notes and log lines go to the notes of the task they belong to.
 
-Fold a nested sub-step into its parent task's `detail` or notes. When a sub-step is independently verifiable, it becomes its own task with `dependsOn` on the parent.
+Fold a nested step into its parent's `detail` or notes unless you can verify it independently. In that case, create a separate task with the parent in `dependsOn`.
 
 When an item has no verification step, set its `goal` to `unverified: <what to check>`.
 

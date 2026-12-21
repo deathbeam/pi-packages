@@ -158,6 +158,7 @@ describe("exploration nudges", () => {
         assert.equal(parent.reminders[0].message.display, false);
         assert.deepEqual(parent.reminders[0].options, { deliverAs: "steer" });
         assert.match(parent.reminders[0].message.content, /5 direct exploration calls/);
+        assert.match(parent.reminders[0].message.content, /Unless the user asked you to do the work yourself/);
         for (let i = 0; i < 4; i++) parent.call("read");
         assert.equal(parent.reminders.length, 1, "the second reminder waits for 10 calls");
         parent.call("read");

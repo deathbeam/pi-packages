@@ -203,22 +203,22 @@ export default function (pi: ExtensionAPI) {
         defaultActive: false,
         label: "Image generate",
         description:
-            "Generate images from a text prompt, or edit input images. Input images are file paths inside the working " +
-            "directory. Returns the generated images as attachments and saves them under the configured output " +
-            "directory. For bitmap assets only; icons, logos and diagrams belong in SVG or CSS.",
+            "Generate images from a text prompt, or edit input images. Returns image attachments and the paths of saved files.",
         promptSnippet: "Generate or edit images from a prompt",
         promptGuidelines: [
             "Use image_generate only for bitmap assets (photos, illustrations, textures, mockups); write icons, logos and diagrams as SVG or CSS.",
-            "To edit an existing image with image_generate, pass it in `image` and state what to change and what to keep unchanged, and repeat that on every iteration.",
-            "Quote any in-image text verbatim in the image_generate prompt, keep its exact capitalization, and say how many times it appears.",
-            "Make one image_generate call per distinct asset.",
+            "Make one image_generate call per asset.",
             "Show image_generate results inline using the returned `![alt](path)` lines.",
         ],
         parameters: Type.Object({
-            prompt: Type.String({ description: "What to generate, or how to edit the input images." }),
+            prompt: Type.String({
+                description:
+                    "What to generate, or how to edit the input images. Quote any in-image text verbatim, keep its exact capitalization, and say how many times it appears.",
+            }),
             image: Type.Optional(
                 Type.Array(Type.String(), {
-                    description: "Input image file paths inside the working directory, for edits or reference.",
+                    description:
+                        "Input image paths inside the working directory. For each edit, supply the image again and specify what to change and preserve in `prompt`.",
                 }),
             ),
             size: Type.Optional(

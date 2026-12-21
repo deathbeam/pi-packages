@@ -76,9 +76,8 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "web_search",
         label: "Web search",
-        description:
-            "Search the web and return ranked results with URLs, titles, descriptions, and text snippets. Use for finding pages when you don't know the URL.",
-        promptSnippet: "Search the web for ranked results with URLs and snippets; use when you don't know the URL",
+        description: "Search the web and return ranked results with URLs, titles, descriptions, and text snippets.",
+        promptSnippet: "Search the web when you don't know the URL",
         parameters: Type.Object({
             query: Type.String({ description: "The search query." }),
             site: Type.Optional(
@@ -147,22 +146,21 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "web_fetch",
         label: "Web fetch",
-        description:
-            "Fetch a URL and return its content as clean markdown. By default only indexed URLs are supported; pass live=true to fetch any URL directly from the source. Pass prompt to have an LLM extract only that from the page.",
-        promptSnippet: "Fetch a URL as clean markdown; pass live=true to fetch any URL directly from the source",
+        description: "Fetch a URL and return its content as clean markdown.",
+        promptSnippet: "Fetch a known URL as clean markdown",
         parameters: Type.Object({
-            url: Type.String({ description: "The URL to fetch." }),
+            url: Type.String({ description: "The URL to fetch. By default only indexed URLs are supported." }),
             max_chars: Type.Optional(
                 Type.Integer({ minimum: 1, description: `Max characters of content (default ${DEFAULT_MAX_CHARS}).` }),
             ),
             live: Type.Optional(
-                Type.Boolean({ description: "Fetch live from the source instead of the indexed copy." }),
+                Type.Boolean({ description: "Fetch directly from the source instead of the indexed copy." }),
             ),
             prompt: Type.Optional(
                 Type.String({
                     maxLength: 2000,
                     description:
-                        "Extraction instruction (max 2000 chars). Returns only the answer instead of the full page. Example: 'List all pricing tiers with their monthly prices'.",
+                        "LLM extraction instruction (max 2000 chars). Returns only the answer instead of the full page. Example: 'List all pricing tiers with their monthly prices'.",
                 }),
             ),
         }),

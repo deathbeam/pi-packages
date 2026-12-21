@@ -1,2 +1,1 @@
-- Use read before edit whenever you do not hold current LINE#HASH anchors for the file.
-- Pass raw: true to read or grep when you will not edit the result; raw output has no anchors.
+- Use raw: true with read or grep when you only need context.

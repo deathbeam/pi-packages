@@ -341,8 +341,7 @@ export function registerGrepTool(pi: ExtensionAPI): void {
             ),
             raw: Type.Optional(
                 Type.Boolean({
-                    description:
-                        "Return matched lines without LINE#HASH prefixes. Use when searching for context only; edit needs anchors.",
+                    description: "Return matching and context lines without LINE#HASH prefixes.",
                 }),
             ),
         }),

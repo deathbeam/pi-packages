@@ -88,9 +88,9 @@ const FIRST_REMINDER_AT = 5;
 const DELEGATE_SESSION_DIR = join(getAgentDir(), "sessions", "delegates");
 const INTERRUPTED_MESSAGE = "delegate-interrupted";
 const MODEL_PARAM =
-    "Model alias (listed under Available agents) or an explicit provider/model id, with an optional :<thinking> suffix. Agents default to a fitting model, so set this only when the user asks for a model or a report shows the default fell short.";
+    "Model alias (listed under Available agents) or an explicit provider/model id, with an optional :<thinking> suffix. Set this only when the user asks for a model or a report shows the default fell short.";
 const DELEGATE_PROMPT =
-    "The orchestrator, another agent, wrote your task; you cannot see its conversation or ask it questions, so treat it as the user's whole request. Stay within its scope and fill its gaps with your tools; if you are still blocked, stop and report what you tried and the exact blocker. The orchestrator sees none of your tool calls, only your final message: make that report stand alone and end it with findings. List every file you changed, including through shell commands, formatters or generators; list each verification command with its result; and name what remains unverified.";
+    "The orchestrator wrote your task. You cannot see its conversation or ask it questions, so treat the task as the user's whole request. Stay within its scope and fill its gaps with your tools; if you are still blocked, stop and report what you tried and the exact blocker. The orchestrator sees only your final message, none of your tool calls, so make your report self-contained. List every file you changed, including through shell commands, formatters or generators; list each verification command with its result; and name what remains unverified.";
 
 function resolveSkills(names: string[], available: Skill[]): Skill[] {
     return names.map((name) => {
@@ -574,7 +574,7 @@ export default function (pi: ExtensionAPI) {
             content: [
                 {
                     type: "text" as const,
-                    text: `${prior ? "Revived" : "Started"} delegate "${job.agent}" in the background (job ${job.id}). Do not call tools solely to wait, even no-op bash commands; when its report is your next dependency, end your turn and it will arrive automatically unless cancelled.`,
+                    text: `${prior ? "Revived" : "Started"} delegate "${job.agent}" in the background (job ${job.id}). If you need its report to proceed, end your turn. The report arrives automatically unless the job is cancelled. Do not call tools just to wait, including no-op bash commands.`,
                 },
             ],
             details,
@@ -670,7 +670,7 @@ export default function (pi: ExtensionAPI) {
         pi.sendMessage(
             {
                 customType: REMINDER_MESSAGE,
-                content: `<system-reminder>You have made ${directCalls} direct exploration calls since your last delegation. If what remains is exploration, research, or a build/test/debug loop, delegate it now, in parallel for independent scopes.</system-reminder>`,
+                content: `<system-reminder>You have made ${directCalls} direct exploration calls since your last delegation. Unless the user asked you to do the work yourself, delegate remaining exploration, research, or build/test/debug loops. Run independent scopes in parallel.</system-reminder>`,
                 display: false,
             },
             { deliverAs: "steer" },
@@ -715,25 +715,25 @@ export default function (pi: ExtensionAPI) {
         name: "delegate",
         label: "Delegate",
         description: [
-            "Start a delegate: a background job that runs one of the available agents on one focused task. Returns a job id immediately; its report arrives as a follow-up message. A delegate starts with the project instructions and the skill list but none of this conversation.",
+            "Start a delegate on one focused task. The agent gets the project instructions and skill list, but not this conversation. Background jobs return a job id so you can continue independent work.",
             "",
             "To follow up on or redirect an existing job, see delegate_steer.",
         ].join("\n"),
-        promptSnippet: "Delegate a focused task to a background agent in its own context",
+        promptSnippet: "Delegate a focused task to an agent in its own context",
         promptGuidelines: [
-            "You are the orchestrator: plan, split the work, brief delegates, and integrate their reports. Delegate on your own initiative. Your context is the scarce resource: everything you read stays in it and is re-sent with every request.",
-            "Work directly only for reading one known file or the lines you are about to edit, one targeted search, a small edit (about 30 lines in one file), a quick verification (one test run or one cited line), or work the user asked you to do yourself. Shell one-liners and scripts that search or read code count as exploration. Drifting into the work one quick search at a time is the failure mode: decide what to delegate before your first exploratory call.",
-            "Every delegate already reports files changed, verification commands and results, and what remains unverified; the task asks only for extras (length, path:line evidence).",
-            "Pass in the `delegate` call what the agent lacks on its own: `skills` for every skill whose description covers any part of the task, side tasks included, and `tools` for every tool the task names that the agent's own tools omit. When unsure, pass it. Name a skill instead of restating its rules in the task.",
-            "Start every independent delegate before waiting on any, ideally in one message; run concurrent jobs that edit the same tree with `isolated: true`, and stay outside running delegates' scopes.",
-            "When a delegate report is the next dependency, end your turn with a brief waiting status; its completion wakes you. Use delegate_list only for a one-time status check.",
-            "Before calling work done, read every required report and verify its evidence instead of repeating its searches: check the files it names against the applied stat, and open only the cited lines you act on. If a report falls short, delegate a follow-up that names the gap.",
-            "For non-trivial work, have a reviewer check the whole change against a base you name in its task, and steer the same reviewer to re-check fixes. When findings keep tracing back to one root cause or to the approach, by the third round write the spec the code must meet and brief a fresh delegate to rebuild from it; when that spec depends on what the user wants, bring the choice to them.",
+            "You are the orchestrator: plan, split the work, brief `delegate` jobs, and integrate their reports. Delegate on your own initiative.",
+            "Decide what to delegate before exploring. Work directly when the user asks you to do it yourself, or for one targeted search, reading a known file or the lines you will edit, a small edit (about 30 lines in one file), or a quick check (one test run or cited line). Shell commands and scripts that search or read code count as exploration.",
+            "Delegates already report changed files, verification results, and remaining gaps. Ask only for extra evidence, such as `path:line` references.",
+            "In `delegate`, pass `skills` for every skill whose description covers any part of the task, including side tasks. Pass `tools` for every tool the task names that the agent's own tools omit. When unsure, pass it. Name the skill instead of restating its rules in the task.",
+            "Start independent `delegate` jobs together. Use `isolated: true` for concurrent edits to the same tree, and stay outside running delegates' scopes.",
+            "When the next step depends on a pending `delegate` report, end your turn with a brief waiting status. Use `delegate_list` only for a one-time status check.",
+            "Before declaring the work done, read every required report. Verify delegate results against the applied changes and the cited lines you rely on. If evidence is missing, ask for it with `delegate_steer` rather than repeating the search.",
+            "For non-trivial work, have a reviewer check the entire change against a named base. Use `delegate_steer` to have the same reviewer check fixes while the job can resume. If findings keep pointing to the same root cause or to the approach itself, by the third round specify the required behavior and brief a fresh delegate to rebuild it. Ask the user about any choices that affect that specification first.",
         ],
         parameters: Type.Object({
             agent: Type.String({ description: 'Agent to run, by name from the "Available agents" list.' }),
             description: Type.String({
-                description: "Short 3-8 word summary of this delegation, shown in the transcript.",
+                description: "Short 3-8 word summary, shown in the transcript.",
             }),
             task: Type.String({
                 description:
@@ -752,13 +752,13 @@ export default function (pi: ExtensionAPI) {
             tools: Type.Optional(
                 Type.Array(Type.String(), {
                     description:
-                        "Extra tool names added to the agent's own tools when the task needs one it does not have. A name the session does not have is rejected.",
+                        "Extra tool names added to the agent's own tools when the task needs one it lacks. Unknown names are rejected.",
                 }),
             ),
             isolated: Type.Optional(
                 Type.Boolean({
                     description:
-                        "Run in a new isolated clone at .pi/worktrees/<job id> in the repository containing `cwd`, copied from the current main tree with uncommitted and untracked files; the delegate never touches the main tree and may commit freely. Apply its changes with delegate_apply, or drop them with delegate_discard.",
+                        "Run in a new isolated clone at .pi/worktrees/<job id> of the repository containing `cwd`, copied from the main tree with uncommitted and untracked files. The delegate may commit freely and never touches the main tree. Apply with delegate_apply or discard with delegate_discard.",
                 }),
             ),
             clone: Type.Optional(
@@ -856,7 +856,7 @@ export default function (pi: ExtensionAPI) {
         name: "delegate_steer",
         label: "Steer delegate",
         description:
-            "Send a message to a delegate job. A running job reads it before its next model request. A finished job, whatever its status, continues its own transcript (its task, its work, prior steers) with the message as its next instruction and reports again, so send only what is new. Continue a job for follow-up on the same work. For a new task, or a job past half its context window (shown in its report), start a fresh delegate with a condensed task of what the old job found.",
+            "Send only new guidance. A running job reads it before its next model request. A finished, failed, or cancelled job resumes its transcript and reports again. Start a fresh delegate with a summary instead for a new task, a job past half its context window, or a job whose clone was applied or discarded.",
         promptSnippet: "Send guidance to a delegate, or continue a finished one",
         parameters: Type.Object({
             id: Type.String({
@@ -955,7 +955,7 @@ export default function (pi: ExtensionAPI) {
         name: "delegate_apply",
         label: "Apply delegate",
         description:
-            "Apply an isolated delegate's changes to the main working tree by job id. The delegate's commits and uncommitted changes are 3-way merged onto a fresh snapshot of the main tree, so nearby but non-overlapping edits apply cleanly; only a true conflict fails. A successful apply removes the clone itself. On conflict the clone is kept and the error explains the recovery. No delegate may be running in its clone.",
+            "Apply an isolated delegate's changes to the main working tree by job id. The delegate's commits and uncommitted changes are 3-way merged onto a fresh snapshot of the main tree, so nearby but non-overlapping edits apply cleanly. No delegate may be running in its clone. A successful apply removes the clone; on conflict the clone is kept.",
         promptSnippet: "Apply an isolated delegate's changes",
         parameters: Type.Object({
             id: Type.String({ description: "Job id of an isolated delegate; any job id that ran in the clone works." }),

@@ -91,23 +91,22 @@ export default function (pi: ExtensionAPI) {
         name: "plan",
         label: "Plan",
         description:
-            "Write a plan to .pi/plans/<id>.json with the goal and the detail a cold reader needs, then add every verifiable step as its own plan_task call, all in one message.",
+            "Create a plan in .pi/plans/<id>.json. In the same message, follow it with one plan_task call per verifiable step.",
         promptSnippet: "Create a plan for work with three or more tasks or that outlives one context",
         promptGuidelines: [
-            "When another agent works a plan task, give it the plan and task ids and pass `plan_get` as an extra tool in the starting call; have it read the task from there, add only what the task lacks, and name large inputs by path.",
-            "When another agent finishes a plan task, record its result with `plan_update` yourself; a second writer would overwrite plan state.",
-            "`plan_update` a task to `in_progress` when work starts, to `completed` only after its goal's check passed and with the result in the note (for example `npm test -- packages/x: 42 passed`), to `blocked` while its outcome is unproven, and to `cancelled` when it is dropped (the user decided against it, or another task superseded it).",
-            "When a plan's last task is `completed` or `cancelled`, run the plan `goal`'s check and record the result as a plan note.",
+            "For a delegated plan task, pass `plan_get` as an extra tool. Tell the agent which plan and task ids to fetch and point to any additional inputs by path.",
+            "Use `plan_update` yourself when a task starts and when you verify its outcome. Keep one writer for plan state, even when delegates work in parallel.",
+            "When every task in a plan is `completed` or `cancelled`, run the plan `goal`'s check and record the result as a plan note with `plan_update` (omit `task`).",
         ],
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id in kebab-case, for example my-plan." }),
             title: Type.String({
-                description: "Three to eight words naming the outcome, shown in plan_list and the inspector.",
+                description: "Three to eight words naming the outcome.",
             }),
             goal: Type.String({ description: "The observable outcome and the check that proves it." }),
             detail: Type.String({
                 description:
-                    "Markdown sections: current behaviour with path:line, problem, chosen design and rejected alternatives, accepted behaviour changes, out of scope, open questions.",
+                    "Required markdown sections: current behaviour with path:line, problem, chosen design and rejected alternatives, accepted behaviour changes, out of scope, open questions.",
             }),
         }),
         executionMode: "sequential",
@@ -137,24 +136,27 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "plan_task",
         label: "Plan task",
-        description: "Append a task to a plan. Ids follow insertion order, and dependsOn names tasks already added.",
+        description:
+            "Append a task to a plan. New tasks take ids t1, t2 in order; dependsOn names only tasks already added.",
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id." }),
             title: Type.String({
-                description: "One line naming the deliverable or behaviour; plan_get shows it beside the id.",
+                description: "One line naming the deliverable or behaviour.",
             }),
-            goal: Type.String({ description: "Observable result, with the command to run and its expected output." }),
+            goal: Type.String({
+                description: "Observable result and its proof, with the command to run and expected output.",
+            }),
             detail: Type.String({
                 description: "Approach, interfaces to match, pitfalls, and a Where: line citing path:line.",
             }),
             dependsOn: Type.Optional(
                 Type.Array(Type.String(), {
-                    description: "Ids of tasks already in the plan that this task waits on, such as t1.",
+                    description: "Ids of tasks this task waits on, such as t1.",
                 }),
             ),
-            status: Type.Optional(StringEnum(STATUSES, { description: "Defaults to pending." })),
+            status: Type.Optional(StringEnum(STATUSES, { description: "Initial status; defaults to pending." })),
             notes: Type.Optional(
-                Type.Array(Type.String(), { description: "Existing notes or log lines for this task." }),
+                Type.Array(Type.String(), { description: "Initial notes or log lines for this task." }),
             ),
         }),
         executionMode: "sequential",
@@ -211,11 +213,15 @@ export default function (pi: ExtensionAPI) {
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id." }),
             task: Type.Optional(
-                Type.String({ description: "Task id to change; omit to change the plan's own title, goal or detail." }),
+                Type.String({
+                    description:
+                        "Task id to change; omit to change the plan's own title, goal or detail, or to add a plan note.",
+                }),
             ),
             status: Type.Optional(
                 StringEnum(STATUSES, {
-                    description: "The task's new state; blocked and cancelled need a note saying what remains or why.",
+                    description:
+                        "Set in_progress when work starts. Mark completed only after the goal's check passes and put the result in note. Use blocked for stalled or unverified work and note what remains. Use cancelled for dropped tasks and note why.",
                 }),
             ),
             note: Type.Optional(
@@ -223,13 +229,12 @@ export default function (pi: ExtensionAPI) {
                     description: "The note to append.",
                 }),
             ),
-            title: Type.Optional(Type.String({ description: "The new title." })),
-            goal: Type.Optional(Type.String({ description: "The new goal and the check that proves it." })),
-            detail: Type.Optional(Type.String({ description: "The new detail markdown." })),
+            title: Type.Optional(Type.String({ description: "New title." })),
+            goal: Type.Optional(Type.String({ description: "New goal and the check that proves it." })),
+            detail: Type.Optional(Type.String({ description: "New detail markdown." })),
             dependsOn: Type.Optional(
                 Type.Array(Type.String(), {
-                    description:
-                        "The task's new blockers, replacing the old ones; every id must exist and form no cycle.",
+                    description: "New blockers, replacing the old ones; every id must exist and form no cycle.",
                 }),
             ),
         }),
@@ -307,12 +312,13 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "plan_get",
         label: "Get plan",
-        description: "Read a plan: its title, goal, detail and notes, then one row per task.",
+        description: "Read a plan overview with one row per task, or fetch one task in full.",
         parameters: Type.Object({
             plan: Type.String({ description: "Plan id." }),
             task: Type.Optional(
                 Type.String({
-                    description: "Task id; returns only the plan title and that task's goal, detail and notes.",
+                    description:
+                        "Task id; returns the plan heading and that task's status, dependsOn, goal, detail and notes.",
                 }),
             ),
         }),
@@ -338,7 +344,8 @@ export default function (pi: ExtensionAPI) {
     pi.registerTool({
         name: "plan_list",
         label: "List plans",
-        description: "List every plan, newest first.",
+        description:
+            "List every plan in status order: in_progress, pending, completed; newest first by mtime within each status.",
         parameters: Type.Object({
             plan: Type.Optional(
                 Type.String({ description: "Plan id; lists its tasks with ids and statuses instead." }),

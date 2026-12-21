@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { anchorAt, createHarness, fileText, type Harness } from "./helpers";
-import { computeChangedLineRange } from "../src/hashline";
+import { computeChangedLineRange, computeLineHash } from "../src/hashline";
 
 let h: Harness;
 
@@ -310,7 +310,7 @@ describe("file shapes", () => {
 });
 
 describe("model-facing edit text", () => {
-    it("does not order a re-read when edited-region anchors are omitted", async () => {
+    it("reports omitted anchors without a re-read directive", async () => {
         const rows = Array.from({ length: 20 }, (_, i) => `const row${i + 1} = ${i + 1};`);
         const file = h.write("omitted-anchors.ts", rows.join("\n") + "\n");
         const read = await h.readText(file);
@@ -326,21 +326,50 @@ describe("model-facing edit text", () => {
             ],
         });
         const text = result.content[0].text;
-        assert.match(text, /Anchors omitted/);
-        assert.match(text, /anchors from earlier reads usually still resolve/);
-        assert.doesNotMatch(text, /use read for subsequent edits/i);
+        assert.equal(text, "Edit applied. Anchors omitted for the changed region.");
     });
 
-    it("tells the model to use matching candidates or re-read only the affected range", async () => {
-        const file = h.write("stale-guidance.ts", "const a = 1;\nconst b = 2;\nconst c = 3;\n");
+    it("lists a real content-matched candidate for a stale anchor", async () => {
+        const before = ["const keep = 1;", 'const marker = "target";', "const tail = 3;", ""];
+        const stale = `2#${computeLineHash(before, 1)}`;
+        const file = h.write(
+            "stale-candidate.ts",
+            'const keep = 1;\nconst marker = "changed";\nconst marker = "target";\nconst tail = 3;\n',
+        );
+        await assert.rejects(
+            h.edit({
+                path: file,
+                edits: [
+                    { op: "replace", pos: `${stale}:const marker = "target";`, lines: ['const marker = "edited";'] },
+                ],
+            }),
+            (error: Error) => {
+                assert.match(error.message, /^\[E_STALE_ANCHOR\]/);
+                assert.match(error.message, /Did you mean \(content-matched candidates for stale anchors\):/);
+                assert.match(error.message, /3#[A-Z]{3}:const marker = "target";/);
+                assert.ok(error.message.includes(`← for stale ${stale}`));
+                assert.match(error.message, /Use a suggested anchor if it matches your intent\./);
+                assert.match(error.message, /Otherwise, read only the affected range with offset\/limit\./);
+                assert.match(error.message, /Keep both endpoints for range replacements\./);
+                return true;
+            },
+        );
+    });
+
+    it("reports a stale anchor without a candidate and one range read instruction", async () => {
+        const file = h.write("stale-no-candidate.ts", "const a = 1;\nconst b = 2;\nconst c = 3;\n");
         const read = await h.readText(file);
-        h.write("stale-guidance.ts", "const a = 1;\nconst b = 2;\nconst c = 33;\n");
+        h.write("stale-no-candidate.ts", "const a = 1;\nconst b = 2;\nconst c = 33;\n");
         await assert.rejects(
             h.edit({ path: file, edits: [{ op: "replace", pos: anchorAt(read, 3), lines: ["const c = 333;"] }] }),
             (error: Error) => {
-                assert.match(error.message, /E_STALE_ANCHOR/);
-                assert.match(error.message, /Did you mean/);
-                assert.match(error.message, /affected range with offset\/limit/);
+                assert.match(error.message, /^\[E_STALE_ANCHOR\]/);
+                assert.doesNotMatch(error.message, /Did you mean|← for stale/);
+                assert.match(error.message, /Use a suggested anchor if it matches your intent\./);
+                assert.match(error.message, /Otherwise, read only the affected range with offset\/limit\./);
+                assert.match(error.message, /Keep both endpoints for range replacements\./);
+                assert.match(error.message, /Recovery attempted:/);
+                assert.equal(error.message.match(/affected range/g)?.length, 1);
                 return true;
             },
         );

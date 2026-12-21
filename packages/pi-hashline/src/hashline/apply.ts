@@ -66,7 +66,7 @@ function formatMismatchError(mismatches: HashMismatch[], fileLines: string[]): s
     // after this validation; the error itself never slides an anchor to a nearby line.
     const staleRefs = mismatches.map((mismatch) => `${mismatch.line}#${mismatch.expected}`).join(", ");
     const out: string[] = [
-        `[E_STALE_ANCHOR] ${mismatches.length} stale anchor${mismatches.length > 1 ? "s" : ""}: ${staleRefs}. If a matching "Did you mean" candidate below fits your intent, use it; otherwise re-read only the affected range with offset/limit (keep both endpoints for range replaces).`,
+        `[E_STALE_ANCHOR] ${mismatches.length} stale anchor${mismatches.length > 1 ? "s" : ""}: ${staleRefs}. Use a suggested anchor if it matches your intent. Otherwise, read only the affected range with offset/limit. Keep both endpoints for range replacements.`,
     ];
 
     // Scan for fuzzy-match candidates for stale anchors that carry a textHint.
@@ -107,9 +107,7 @@ function formatMismatchError(mismatches: HashMismatch[], fileLines: string[]): s
             out.push("Did you mean (content-matched candidates for stale anchors):");
             for (const { mismatch, result } of perAnchor) {
                 if (result.kind === "overflow") {
-                    out.push(
-                        `  ${result.count} similar lines found for ${mismatch.line}#${mismatch.expected} — re-read to disambiguate`,
-                    );
+                    out.push(`  ${result.count} similar lines found for ${mismatch.line}#${mismatch.expected}`);
                 } else {
                     for (const lineNum of result.lines) {
                         const freshHash = computeLineHash(fileLines, lineNum - 1);

@@ -1,6 +1,6 @@
 ---
 name: explorer
-description: "Read-only codebase search: finds files, callers, and data flow. Use it for anything beyond one targeted search and before editing unfamiliar code; launch several in parallel for separate areas."
+description: "Read-only codebase search for anything beyond one targeted search, or before editing unfamiliar code."
 tools: read, grep, find, ls, bash
 model: cheap
 ---

@@ -351,11 +351,10 @@ export default function (pi: ExtensionAPI) {
         label: "Search archive",
         description:
             "Search raw Pi transcripts from this session and older sessions, including messages compacted away. " +
-            "After compaction, if the summary lacks a detail needed for the task, use search_archive before guessing. " +
-            "Results identify this session, another session in this project, or another project; old hits may be stale, so verify against current context or files.",
-        promptSnippet: "Search raw Pi transcripts from this and older sessions, including messages compacted away",
+            "Results identify this session, another session in this project, or another project.",
+        promptSnippet: "Search raw Pi transcripts, including compacted messages",
         promptGuidelines: [
-            "After compaction, if the summary lacks a detail needed for the current task (exact code, output, error, or decision), use search_archive before guessing; verify old hits against current files.",
+            "If a compaction summary omits a detail you need, use search_archive to recover it. Verify old hits against current files or context.",
         ],
         parameters: Type.Object({
             query: Type.String({ description: "Search terms; all must appear (case-insensitive)" }),
@@ -494,7 +493,7 @@ export default function (pi: ExtensionAPI) {
         return {
             message: {
                 customType: "archive-memory",
-                content: `Recent sessions in this project (first user messages; use search_archive for full transcripts):\n${lines.join("\n")}`,
+                content: `Recent sessions in this project (first user messages; use search_archive for matching excerpts):\n${lines.join("\n")}`,
                 display: false,
             },
         };

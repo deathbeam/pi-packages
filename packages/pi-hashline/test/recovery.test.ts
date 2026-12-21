@@ -20,6 +20,7 @@ describe("stale-anchor recovery", () => {
         h.write("shift.ts", "const zero = 0;\nconst one = 1;\nconst two = 2;\nconst three = 3;\nconst four = 4;\n");
         const result = await h.edit({ path: file, edits: [{ op: "replace", pos, lines: ["const two = 22;"] }] });
         assert.match(result.content[0].text, /Recovered stale anchors/);
+        assert.match(result.content[0].text, /Verify the changed lines/);
         assert.equal(
             fileText(file),
             "const zero = 0;\nconst one = 1;\nconst two = 22;\nconst three = 3;\nconst four = 4;\n",

@@ -1,1 +1,1 @@
-Read file contents as LINE#HASH-anchored lines
+Read files with LINE#HASH anchors

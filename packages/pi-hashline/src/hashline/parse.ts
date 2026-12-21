@@ -218,7 +218,7 @@ function assertEditItem(edit: Record<string, unknown>, index: number): void {
     if (unknownKeys.length > 0) {
         if (unknownKeys.some(isTextReplaceKey)) {
             throw new Error(
-                `Edit ${index} contains unsupported fields: ${unknownKeys.join(", ")}. Text-replace edits are not supported; re-read the file and use "replace", "append", or "prepend" with LINE#HASH anchors.`,
+                `Edit ${index} contains unsupported fields: ${unknownKeys.join(", ")}. Text-replace edits are not supported; use "replace", "append", or "prepend" with LINE#HASH anchors.`,
             );
         }
         throw new Error(`Edit ${index} contains unknown or unsupported fields: ${unknownKeys.join(", ")}.`);

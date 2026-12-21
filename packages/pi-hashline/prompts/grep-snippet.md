@@ -1,1 +1,1 @@
-Search files with ripgrep; results carry LINE#HASH anchors
+Search files with LINE#HASH anchors

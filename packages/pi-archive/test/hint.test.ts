@@ -27,7 +27,7 @@ describe("before_agent_start hint", () => {
     it("includes the live session when its file is not the current one", async () => {
         const lines = (await hintFor([], path.join(projA, "new-session.jsonl")))?.split("\n");
         assert.deepEqual(lines, [
-            "Recent sessions in this project (first user messages; use search_archive for full transcripts):",
+            "Recent sessions in this project (first user messages; use search_archive for matching excerpts):",
             "- 2026-09-08: (no user message)",
             "- 2026-09-05: late title",
             "- 2026-09-03: jwt again but this session is the live one",
@@ -48,8 +48,9 @@ describe("before_agent_start hint", () => {
 });
 
 describe("retrieval rule", () => {
-    it("lives in both the system guidelines and the tool schema", () => {
-        assert.match(tool.promptGuidelines?.join("\n") ?? "", /compaction.*search_archive/is);
-        assert.match(tool.description, /compaction.*search_archive/is);
+    it("puts the compaction rule in the guideline and describes archive sources in the tool schema", () => {
+        assert.match(tool.promptGuidelines?.join("\n") ?? "", /compaction.*search_archive.*verify/is);
+        assert.match(tool.description, /raw Pi transcripts.*compacted/is);
+        assert.match(tool.description, /this session.*this project.*another project/is);
     });
 });

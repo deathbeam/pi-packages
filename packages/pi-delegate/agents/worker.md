@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Multi-step implementation, debugging loops (reproduce, fix, verify), wide repetitive edits, and test or build runs whose output you need only summarized.
+description: Multi-step implementation, debugging loops (reproduce, fix, verify), wide repetitive edits, and test or build runs whose output you need summarized.
 tools: read, grep, find, ls, bash, edit, write
 model: balanced
 ---

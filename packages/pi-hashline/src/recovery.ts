@@ -24,7 +24,7 @@ export type StaleEditRecovery = {
 };
 
 const RECOVERY_WARNING =
-    "Recovered stale anchors by matching this edit against a recent read of this file and applying it to the current content. Review the diff to confirm the result.";
+    "Recovered stale anchors from an earlier read. Verify the changed lines against your intent. If the result omits them, read only the affected range.";
 
 /**
  * Source-side lines a hunk searches for: its context lines plus the lines it
@@ -328,7 +328,7 @@ export function recoverStaleEdits(
     }
 
     const suffix = anyAnchorValid
-        ? "\n(Recovery attempted: your anchors match an older read of this file, but replaying that edit conflicts with changes made since. Re-read only the affected range to get current anchors.)"
-        : "\n(Your anchors do not match any recent read of this file — they may be from a stale context or copied incorrectly. Re-read only the affected range before editing.)";
+        ? "\n(Recovery attempted: your anchors match an older read of this file, but replaying that edit conflicts with changes made since.)"
+        : "\n(Your anchors do not match any recent read of this file; they may be from a stale context or copied incorrectly.)";
     throw new Error(`${(primaryError as Error).message}${suffix}`);
 }
