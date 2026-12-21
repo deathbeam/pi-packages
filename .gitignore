@@ -141,6 +141,7 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+.vitest
 
 # pi-delegate isolated clones
 .pi/worktrees/

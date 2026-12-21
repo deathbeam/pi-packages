@@ -777,8 +777,8 @@ export default function (pi: ExtensionAPI) {
         async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
             const { agent: agentName, description, task } = rawParams;
             if (!agentName || !description || !task) throw new Error("agent, description and task are required.");
-            dropNullOptionals(rawParams, ["model", "isolated", "clone", "skills", "tools", "cwd"]);
-            const model = rawParams.model;
+            dropNullOptionals(rawParams, ["isolated", "clone", "skills", "tools", "cwd"]);
+            const model = argText(rawParams.model) || undefined;
             const isolated = rawParams.isolated;
             const cloneId = jobId(rawParams.clone);
             const skills = rawParams.skills ?? [];
@@ -873,8 +873,7 @@ export default function (pi: ExtensionAPI) {
         }),
         async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
             const id = jobId(rawParams.id);
-            dropNullOptionals(rawParams, ["model"]);
-            const model = rawParams.model;
+            const model = argText(rawParams.model) || undefined;
             const running = store.liveJob(id);
             if (running) {
                 // A live job without steer would fall into the revive path and double-spawn its pinned session.

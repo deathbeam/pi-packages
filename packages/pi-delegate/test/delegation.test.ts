@@ -1453,4 +1453,35 @@ describe("cancel and strict parameters", () => {
         assert.ok(!spawn.some((arg) => arg.startsWith("Read these skills")), 'a ["null"] skill must pin nothing');
         await cancelJob(app, job);
     });
+
+    it("treats empty and whitespace model as omitted on delegate and delegate_steer", async () => {
+        setSettings({ delegate: { models: { cheap: "anthropic/agent:low" } } });
+        try {
+            const app = tuiSession();
+            const job = await app.delegate.execute(
+                "call",
+                { agent: "explorer", description: "blank model", task: "trace it", model: "" },
+                undefined,
+                () => {},
+                app.tuiCtx,
+            );
+            const spawn = await findSpawn(`delegate-${job.details.id}`);
+            assert.ok(spawn, "child never spawned");
+            assert.equal(spawn[spawn.indexOf("--model") + 1], "anthropic/agent");
+            assert.equal(spawn[spawn.indexOf("--thinking") + 1], "low");
+            await cancelJob(app, job);
+            const report = app.nextMessage();
+            const revived = await app.steer.execute(
+                "call",
+                { id: job.details.id, message: "revive: finish it", model: " \t " },
+                undefined,
+                () => {},
+                app.tuiCtx,
+            );
+            assert.equal(revived.details.model, "anthropic/agent:low");
+            await withTimeout(report);
+        } finally {
+            setSettings({});
+        }
+    });
 });
